@@ -6,9 +6,9 @@ const pool = require('../config/db');
 const auth = require('../middleware/requireAuth');
 const admin = require('../middleware/requireAdmin');
 const {
-  sendBookingConfirmation,
-  sendBookingCancellation
-} = require('../services/email');
+  publishBookingConfirmation,
+  publishBookingCancellation
+} = require('../services/notifications');
 const { createTicketPdf } = require('../services/ticket-pdf');
 const router = express.Router();
 
@@ -554,19 +554,24 @@ await conn.execute(
     conn.release();
   }
 
-  // Send confirmation only after successful payment and database commit.
-  let emailSent = false;
+// Queue confirmation only after successful payment and database commit.
+let emailQueued = false;
 
-  try {
-    if (customerEmail) {
-      await sendBookingConfirmation(customerEmail, bookingInfo);
-      emailSent = true;
-    }
-  } catch (error) {
-    console.error('Confirmation email failed:', error.message);
+try {
+  if (customerEmail) {
+    await publishBookingConfirmation({
+      bookingId,
+      recipient: customerEmail,
+      booking: bookingInfo
+    });
+
+    emailQueued = true;
   }
+} catch (error) {
+  console.error('Confirmation notification enqueue failed:', error.message);
+}
 
-  return res.json({ ...result, emailSent });
+return res.json({ ...result, emailQueued });
 });
 
 
@@ -777,17 +782,22 @@ if (payment?.status === 'SUCCEEDED') {
     conn.release();
   }
 
-  // Send notification only after the cancellation is committed.
-  let emailSent = false;
+// Queue cancellation notification only after the transaction commits.
+let emailQueued = false;
 
-  try {
-    if (emailTo) {
-      await sendBookingCancellation(emailTo, emailBooking);
-      emailSent = true;
-    }
-  } catch (error) {
-    console.error('Cancellation email failed:', error.message);
+try {
+  if (emailTo) {
+    await publishBookingCancellation({
+      bookingId,
+      recipient: emailTo,
+      booking: emailBooking
+    });
+
+    emailQueued = true;
   }
+} catch (error) {
+  console.error('Cancellation notification enqueue failed:', error.message);
+}
 
   return res.json({
 message: paymentStatus === 'REFUNDED'
@@ -806,7 +816,7 @@ message: paymentStatus === 'REFUNDED'
       status: paymentStatus
     },
     seatsReleased,
-    emailSent
+    emailQueued
   });
 });
 

@@ -19,6 +19,13 @@ spec:
             pathType: Prefix
             backend:
               service:
-                name: skybook-backend
+                name: skybook-frontend
                 port:
-                  number: 5000
+                  number: 80
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: skybook-frontend
+                port:
+                  number: 80

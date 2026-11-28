@@ -1,7 +1,7 @@
 
 import React, { useEffect, useState } from 'react';
 
-const API = import.meta.env.VITE_API_URL || 'http://localhost:5000';
+const API = import.meta.env.VITE_API_URL || '';
 
 async function api(path, opts = {}) {
   const response = await fetch(API + path, {
@@ -357,11 +357,11 @@ async function confirmBooking(event) {
       await loadBookings();
 
       if (data.booking?.status === 'CONFIRMED') {
-        notice(
-          data.emailSent
-            ? 'Payment successful. Confirmation email sent.'
-            : 'Payment successful. Your booking is confirmed.'
-        );
+notice(
+  data.emailQueued
+    ? 'Payment successful. Confirmation email queued for delivery.'
+    : 'Payment successful. Your booking is confirmed.'
+);
       }
     } catch (error) {
       setCheckout(null);
@@ -1612,9 +1612,9 @@ await loadAdminFlights();
                   <div>
                     <span>EMAIL</span>
                     <b>
-                      {checkoutResult.emailSent
-                        ? 'Confirmation email sent'
-                        : 'Booking confirmed; email not sent'}
+{checkoutResult.emailQueued
+  ? 'Confirmation email queued'
+  : 'Booking confirmed; notification not queued'}
                     </b>
                   </div>
                 </div>
