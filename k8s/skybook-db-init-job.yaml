@@ -12,9 +12,25 @@ spec:
         app: skybook-db-schema-init
     spec:
       restartPolicy: Never
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 999
+        runAsGroup: 999
+        fsGroup: 999
+        seccompProfile:
+          type: RuntimeDefault
       containers:
         - name: mysql-client
           image: mysql:8.4
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 999
+            runAsGroup: 999
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
           command:
             - /bin/sh
             - -c
@@ -69,6 +85,8 @@ spec:
             - name: schema
               mountPath: /schema
               readOnly: true
+            - name: tmp
+              mountPath: /tmp
 
           resources:
             requests:
@@ -82,3 +100,5 @@ spec:
         - name: schema
           configMap:
             name: skybook-db-schema
+        - name: tmp
+          emptyDir: {}
