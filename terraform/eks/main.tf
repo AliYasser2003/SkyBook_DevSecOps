@@ -32,6 +32,9 @@ resource "aws_eks_cluster" "skybook" {
     Project     = "SkyBook"
     Environment = "Learning"
     ManagedBy   = "Terraform"
+
+    # Preserve existing eksctl OIDC metadata
+    "alpha.eksctl.io/cluster-oidc-enabled" = "true"
   }
 }
 
@@ -71,6 +74,10 @@ resource "aws_eks_addon" "vpc_cni" {
   cluster_name  = aws_eks_cluster.skybook.name
   addon_name    = "vpc-cni"
   addon_version = "v1.22.4-eksbuild.14"
+
+  configuration_values = jsonencode({
+    enableNetworkPolicy = "true"
+  })
 
   resolve_conflicts_on_create = "OVERWRITE"
 }

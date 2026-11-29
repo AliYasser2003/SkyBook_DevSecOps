@@ -1,0 +1,25 @@
+# Temporary, path-scoped exceptions. Review by 2027-01-15.
+misconfigurations:
+  # CloudWatch Agent manifest is not currently deployed in this cluster.
+  - id: KSV-0009
+    paths: [k8s/observability/cloudwatch-agent-daemonset.yaml]
+    expired_at: 2027-01-15
+  - id: KSV-0118
+    paths: [k8s/observability/cloudwatch-agent-daemonset.yaml]
+    expired_at: 2027-01-15
+  - id: KSV-0121
+    paths: [k8s/observability/cloudwatch-agent-daemonset.yaml]
+    expired_at: 2027-01-15
+
+  # EKS 1.37 has AWS-managed default envelope encryption.
+  - id: AWS-0039
+    paths: [terraform/eks/main.tf]
+    expired_at: 2027-01-15
+
+  # Public API access is retained temporarily, restricted to two /32 IPs.
+  - id: AWS-0040
+    paths: [terraform/eks/main.tf]
+    expired_at: 2027-01-15
+  - id: AWS-0041
+    paths: [terraform/eks/main.tf]
+    expired_at: 2027-01-15

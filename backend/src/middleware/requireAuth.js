@@ -1,8 +1,9 @@
 const jwt = require('jsonwebtoken');
 
+const ALLOWED_ROLES = new Set(['CUSTOMER', 'ADMIN']);
+
 module.exports = (req, res, next) => {
   try {
-    // Read the authentication token from the HTTP-only cookie
     const token = req.cookies?.flight_session;
 
     if (!token) {
@@ -11,10 +12,25 @@ module.exports = (req, res, next) => {
       });
     }
 
-    // Verify token signature and expiration
-    const decoded = jwt.verify(token, process.env.JWT_SECRET);
+    // Accept only tokens signed with HS256.
+    const decoded = jwt.verify(token, process.env.JWT_SECRET, {
+      algorithms: ['HS256']
+    });
 
-    // Attach authenticated user information to the request
+    // Validate identity and authorization claims.
+    const validIdentity =
+      Number.isSafeInteger(decoded.id) &&
+      decoded.id > 0 &&
+      typeof decoded.email === 'string' &&
+      decoded.email.length <= 254 &&
+      ALLOWED_ROLES.has(decoded.role);
+
+    if (!validIdentity) {
+      return res.status(401).json({
+        message: 'Invalid session claims. Please sign in again.'
+      });
+    }
+
     req.user = {
       id: decoded.id,
       email: decoded.email,
@@ -24,10 +40,7 @@ module.exports = (req, res, next) => {
     return next();
 
   } catch (error) {
-    if (
-      error instanceof jwt.TokenExpiredError ||
-      error instanceof jwt.JsonWebTokenError
-    ) {
+    if (error instanceof jwt.JsonWebTokenError) {
       return res.status(401).json({
         message: 'Invalid or expired session. Please sign in again.'
       });

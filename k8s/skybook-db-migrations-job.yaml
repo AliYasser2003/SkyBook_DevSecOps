@@ -9,9 +9,25 @@ spec:
   template:
     spec:
       restartPolicy: Never
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 999
+        runAsGroup: 999
+        fsGroup: 999
+        seccompProfile:
+          type: RuntimeDefault
       containers:
         - name: mysql-migrations
           image: mysql:8.4
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 999
+            runAsGroup: 999
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
           command:
             - /bin/bash
             - -c
@@ -54,8 +70,12 @@ spec:
             - name: migrations
               mountPath: /migrations
               readOnly: true
+            - name: tmp
+              mountPath: /tmp
 
       volumes:
         - name: migrations
           configMap:
             name: skybook-db-migrations
+        - name: tmp
+          emptyDir: {}

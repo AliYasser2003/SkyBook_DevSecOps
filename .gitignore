@@ -60,3 +60,9 @@ crash.*.log
 
 # Generated security reports
 zap-reports/
+
+# Local environment-specific Terraform values
+/terraform/waf/terraform.tfvars
+
+# Generated Helm chart packages
+*.tgz

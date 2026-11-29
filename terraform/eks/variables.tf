@@ -42,5 +42,9 @@ variable "node_instance_type" {
 variable "cluster_endpoint_public_access_cidrs" {
   description = "CIDR ranges allowed to reach the EKS public API endpoint"
   type        = list(string)
-  default     = ["156.204.172.18/32"]
+
+  default = [
+    "41.41.13.47/32",
+    "41.41.134.158/32"
+  ]
 }

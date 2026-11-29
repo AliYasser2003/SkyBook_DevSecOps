@@ -11,16 +11,15 @@ service:
 
 containerPort: 5000
 
-frontendOrigin: "http://localhost:5173"
+frontendOrigin: "http://k8s-skybook-skybookb-3b881ade1d-274070304.us-east-1.elb.amazonaws.com"
 
 existingSecret:
   name: skybook-backend-secrets
 
 config:
   nodeEnv: production
-  emailProvider: ses
   awsRegion: us-east-1
-  sesFromEmail: ""
+  sqsQueueUrl: "https://sqs.us-east-1.amazonaws.com/107759015479/skybook-notifications"
 
 resources:
   requests:

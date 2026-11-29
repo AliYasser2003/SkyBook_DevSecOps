@@ -1,8 +1,4 @@
 
-const { SESv2Client, SendEmailCommand } = require('@aws-sdk/client-sesv2');
-
-const provider = (process.env.EMAIL_PROVIDER || 'mailpit').toLowerCase();
-
 function escapeHtml(value) {
   return String(value ?? '').replace(/[&<>"']/g, char => ({
     '&': '&amp;',
@@ -16,30 +12,10 @@ function escapeHtml(value) {
 async function deliverEmail(to, subject, html, text) {
   if (!to) throw new Error('A recipient email address is required.');
 
-  if (provider === 'ses') {
-    const region = process.env.AWS_REGION;
-
-    if (!region || !process.env.SES_FROM_EMAIL) {
-      throw new Error('AWS_REGION and SES_FROM_EMAIL are required for SES.');
-    }
-
-    const client = new SESv2Client({ region });
-
-    await client.send(new SendEmailCommand({
-      FromEmailAddress: process.env.SES_FROM_EMAIL,
-      Destination: { ToAddresses: [to] },
-      Content: {
-        Simple: {
-          Subject: { Data: subject, Charset: 'UTF-8' },
-          Body: {
-            Html: { Data: html, Charset: 'UTF-8' },
-            Text: { Data: text, Charset: 'UTF-8' }
-          }
-        }
-      }
-    }));
-
-    return;
+  if (process.env.NODE_ENV === 'production') {
+    throw new Error(
+      'Direct email delivery is disabled in production. Publish a notification event to SQS.'
+    );
   }
 
   const nodemailer = require('nodemailer');
