@@ -1,0 +1,922 @@
+
+AWSTemplateFormatVersion: '2010-09-09'
+Description: Public ALB distributing HTTP traffic to two private EC2 instances across two AZs
+
+Parameters:
+  EnvironmentName:
+    Type: String
+    Default: dev
+    Description: Environment name
+
+  InstanceType:
+    Type: String
+    Default: t3.micro
+    AllowedValues:
+      - t3.micro
+      - t3.small
+    Description: EC2 instance type
+
+
+  LatestAmiId:
+    Type: AWS::SSM::Parameter::Value<AWS::EC2::Image::Id>
+    Default: /aws/service/ami-amazon-linux-latest/al2023-ami-kernel-default-x86_64
+    Description: Latest Amazon Linux 2023 AMI
+
+Resources:
+
+  # ==========================================
+  # 1. NETWORK - VPC
+  # ==========================================
+
+  ProjectVPC:
+    Type: AWS::EC2::VPC
+    Properties:
+      CidrBlock: 10.0.0.0/16
+      EnableDnsSupport: true
+      EnableDnsHostnames: true
+      Tags:
+        - Key: Name
+          Value: !Sub '${EnvironmentName}-vpc'
+
+  # ==========================================
+  # 2. INTERNET GATEWAY
+  # ==========================================
+
+  InternetGateway:
+    Type: AWS::EC2::InternetGateway
+    Properties:
+      Tags:
+        - Key: Name
+          Value: !Sub '${EnvironmentName}-igw'
+
+  AttachInternetGateway:
+    Type: AWS::EC2::VPCGatewayAttachment
+    Properties:
+      VpcId: !Ref ProjectVPC
+      InternetGatewayId: !Ref InternetGateway
+
+  # ==========================================
+  # 3. PUBLIC SUBNETS
+  # ==========================================
+
+  PublicSubnet1:
+    Type: AWS::EC2::Subnet
+    Properties:
+      VpcId: !Ref ProjectVPC
+      AvailabilityZone: !Select [0, !GetAZs '']
+      CidrBlock: 10.0.1.0/24
+      MapPublicIpOnLaunch: true
+      Tags:
+        - Key: Name
+          Value: !Sub '${EnvironmentName}-public-subnet-1'
+
+  PublicSubnet2:
+    Type: AWS::EC2::Subnet
+    Properties:
+      VpcId: !Ref ProjectVPC
+      AvailabilityZone: !Select [1, !GetAZs '']
+      CidrBlock: 10.0.2.0/24
+      MapPublicIpOnLaunch: true
+      Tags:
+        - Key: Name
+          Value: !Sub '${EnvironmentName}-public-subnet-2'
+
+  # ==========================================
+  # 4. PRIVATE SUBNETS
+  # ==========================================
+
+  PrivateSubnet1:
+    Type: AWS::EC2::Subnet
+    Properties:
+      VpcId: !Ref ProjectVPC
+      AvailabilityZone: !Select [0, !GetAZs '']
+      CidrBlock: 10.0.11.0/24
+      MapPublicIpOnLaunch: false
+      Tags:
+        - Key: Name
+          Value: !Sub '${EnvironmentName}-private-subnet-1'
+
+  PrivateSubnet2:
+    Type: AWS::EC2::Subnet
+    Properties:
+      VpcId: !Ref ProjectVPC
+      AvailabilityZone: !Select [1, !GetAZs '']
+      CidrBlock: 10.0.12.0/24
+      MapPublicIpOnLaunch: false
+      Tags:
+        - Key: Name
+          Value: !Sub '${EnvironmentName}-private-subnet-2'
+
+  # ==========================================
+  # 5. PUBLIC ROUTE TABLE
+  # ==========================================
+
+  PublicRouteTable:
+    Type: AWS::EC2::RouteTable
+    Properties:
+      VpcId: !Ref ProjectVPC
+      Tags:
+        - Key: Name
+          Value: !Sub '${EnvironmentName}-public-rt'
+
+  PublicInternetRoute:
+    Type: AWS::EC2::Route
+    DependsOn: AttachInternetGateway
+    Properties:
+      RouteTableId: !Ref PublicRouteTable
+      DestinationCidrBlock: 0.0.0.0/0
+      GatewayId: !Ref InternetGateway
+
+  PublicSubnet1Association:
+    Type: AWS::EC2::SubnetRouteTableAssociation
+    Properties:
+      SubnetId: !Ref PublicSubnet1
+      RouteTableId: !Ref PublicRouteTable
+
+  PublicSubnet2Association:
+    Type: AWS::EC2::SubnetRouteTableAssociation
+    Properties:
+      SubnetId: !Ref PublicSubnet2
+      RouteTableId: !Ref PublicRouteTable
+
+  # ==========================================
+  # 6. NAT GATEWAY
+  # ==========================================
+
+  NatElasticIP:
+    Type: AWS::EC2::EIP
+    DependsOn: AttachInternetGateway
+    Properties:
+      Domain: vpc
+      Tags:
+        - Key: Name
+          Value: !Sub '${EnvironmentName}-nat-eip'
+
+  NatGateway:
+    Type: AWS::EC2::NatGateway
+    Properties:
+      AllocationId: !GetAtt NatElasticIP.AllocationId
+      SubnetId: !Ref PublicSubnet1
+      ConnectivityType: public
+      Tags:
+        - Key: Name
+          Value: !Sub '${EnvironmentName}-nat-gateway'
+
+  # ==========================================
+  # 7. PRIVATE ROUTE TABLE
+  # ==========================================
+
+  PrivateRouteTable:
+    Type: AWS::EC2::RouteTable
+    Properties:
+      VpcId: !Ref ProjectVPC
+      Tags:
+        - Key: Name
+          Value: !Sub '${EnvironmentName}-private-rt'
+
+  PrivateInternetRoute:
+    Type: AWS::EC2::Route
+    Properties:
+      RouteTableId: !Ref PrivateRouteTable
+      DestinationCidrBlock: 0.0.0.0/0
+      NatGatewayId: !Ref NatGateway
+
+  PrivateSubnet1Association:
+    Type: AWS::EC2::SubnetRouteTableAssociation
+    Properties:
+      SubnetId: !Ref PrivateSubnet1
+      RouteTableId: !Ref PrivateRouteTable
+
+  PrivateSubnet2Association:
+    Type: AWS::EC2::SubnetRouteTableAssociation
+    Properties:
+      SubnetId: !Ref PrivateSubnet2
+      RouteTableId: !Ref PrivateRouteTable
+
+  # ==========================================
+  # 8. SECURITY GROUPS
+  # ==========================================
+
+  ALBSecurityGroup:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: Allow HTTP traffic from internet to ALB
+      VpcId: !Ref ProjectVPC
+      SecurityGroupIngress:
+        - IpProtocol: tcp
+          FromPort: 80
+          ToPort: 80
+          CidrIp: 0.0.0.0/0
+      Tags:
+        - Key: Name
+          Value: !Sub '${EnvironmentName}-alb-sg'
+
+  InstanceSecurityGroup:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: Allow HTTP only from ALB
+      VpcId: !Ref ProjectVPC
+      SecurityGroupIngress:
+        - IpProtocol: tcp
+          FromPort: 80
+          ToPort: 80
+          SourceSecurityGroupId: !GetAtt ALBSecurityGroup.GroupId
+      Tags:
+        - Key: Name
+          Value: !Sub '${EnvironmentName}-ec2-sg'
+
+  # ==========================================
+  # 9. IAM ROLE FOR SSM
+  # ==========================================
+
+  EC2SSMRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service:
+                - ec2.amazonaws.com
+            Action:
+              - sts:AssumeRole
+      ManagedPolicyArns:
+        - arn:aws:iam::aws:policy/AmazonSSMManagedInstanceCore
+        - arn:aws:iam::aws:policy/CloudWatchAgentServerPolicy
+      Tags:
+        - Key: Name
+          Value: !Sub '${EnvironmentName}-ec2-ssm-role'
+
+  EC2InstanceProfile:
+    Type: AWS::IAM::InstanceProfile
+    Properties:
+      Roles:
+        - !Ref EC2SSMRole
+
+  # ==========================================
+  # 10. EC2 INSTANCE 1
+  # ==========================================
+
+  WebServer1:
+    Type: AWS::EC2::Instance
+    DependsOn: WebServerLogGroup
+    Properties:
+      ImageId: !Ref LatestAmiId
+      InstanceType: !Ref InstanceType
+      IamInstanceProfile: !Ref EC2InstanceProfile
+      SubnetId: !Ref PrivateSubnet1
+      SecurityGroupIds:
+        - !Ref InstanceSecurityGroup
+      BlockDeviceMappings:
+        - DeviceName: /dev/xvda
+          Ebs:
+            VolumeSize: 8
+            VolumeType: gp3
+            Encrypted: true
+            DeleteOnTermination: true
+
+      UserData:
+        Fn::Base64:
+          Fn::Sub: |
+            #!/bin/bash
+
+            # ==========================================
+            # 1. Install and start Apache
+            # ==========================================
+            dnf install -y httpd
+            systemctl enable --now httpd
+
+            # ==========================================
+            # 2. Get EC2 instance information
+            # ==========================================
+            TOKEN=$(curl -s -X PUT "http://169.254.169.254/latest/api/token" -H "X-aws-ec2-metadata-token-ttl-seconds: 21600")
+            INSTANCE_ID=$(curl -s -H "X-aws-ec2-metadata-token: $TOKEN" http://169.254.169.254/latest/meta-data/instance-id)
+            AZ=$(curl -s -H "X-aws-ec2-metadata-token: $TOKEN" http://169.254.169.254/latest/meta-data/placement/availability-zone)
+
+            # ==========================================
+            # 3. Create website page
+            # ==========================================
+            cat > /var/www/html/index.html <<EOF
+            <html>
+            <body style="font-family:Arial;text-align:center;background:#e8f5e9;padding:50px">
+            <h1>Hello from Web Server 1</h1>
+            <h2>Private EC2 Instance</h2>
+            <p>Instance ID: $INSTANCE_ID</p>
+            <p>Availability Zone: $AZ</p>
+            <p>CloudFormation Project</p>
+            </body>
+            </html>
+            EOF
+
+            # ==========================================
+            # 4. Install CloudWatch Agent
+            # ==========================================
+            dnf install -y amazon-cloudwatch-agent
+
+            # ==========================================
+            # 5. Configure CloudWatch Agent
+            # ==========================================
+            cat > /opt/aws/amazon-cloudwatch-agent/etc/amazon-cloudwatch-agent.json <<'CWCONFIG'
+            {
+              "logs": {
+                "logs_collected": {
+                  "files": {
+                    "collect_list": [
+                      {
+                        "file_path": "/var/log/httpd/access_log",
+                        "log_group_name": "/project/web-servers",
+                        "log_stream_name": "{instance_id}/apache-access"
+                      },
+                      {
+                        "file_path": "/var/log/httpd/error_log",
+                        "log_group_name": "/project/web-servers",
+                        "log_stream_name": "{instance_id}/apache-error"
+                      }
+                    ]
+                  }
+                }
+              }
+            }
+            CWCONFIG
+
+            # ==========================================
+            # 6. Start CloudWatch Agent
+            # ==========================================
+            /opt/aws/amazon-cloudwatch-agent/bin/amazon-cloudwatch-agent-ctl \
+              -a fetch-config \
+              -m ec2 \
+              -c file:/opt/aws/amazon-cloudwatch-agent/etc/amazon-cloudwatch-agent.json \
+              -s
+
+      Tags:
+        - Key: Name
+          Value: !Sub '${EnvironmentName}-web-server-1'
+
+
+  # ==========================================
+  # 11. EC2 INSTANCE 2
+  # ==========================================
+
+  WebServer2:
+    Type: AWS::EC2::Instance
+    DependsOn: WebServerLogGroup
+    Properties:
+      ImageId: !Ref LatestAmiId
+      InstanceType: !Ref InstanceType
+      IamInstanceProfile: !Ref EC2InstanceProfile
+      SubnetId: !Ref PrivateSubnet2
+      SecurityGroupIds:
+        - !Ref InstanceSecurityGroup
+      BlockDeviceMappings:
+        - DeviceName: /dev/xvda
+          Ebs:
+            VolumeSize: 8
+            VolumeType: gp3
+            Encrypted: true
+            DeleteOnTermination: true
+
+      UserData:
+        Fn::Base64:
+          Fn::Sub: |
+            #!/bin/bash
+
+            # ==========================================
+            # 1. Install and start Apache
+            # ==========================================
+            dnf install -y httpd
+            systemctl enable --now httpd
+
+            # ==========================================
+            # 2. Get EC2 instance information
+            # ==========================================
+            TOKEN=$(curl -s -X PUT "http://169.254.169.254/latest/api/token" -H "X-aws-ec2-metadata-token-ttl-seconds: 21600")
+            INSTANCE_ID=$(curl -s -H "X-aws-ec2-metadata-token: $TOKEN" http://169.254.169.254/latest/meta-data/instance-id)
+            AZ=$(curl -s -H "X-aws-ec2-metadata-token: $TOKEN" http://169.254.169.254/latest/meta-data/placement/availability-zone)
+
+            # ==========================================
+            # 3. Create website page
+            # ==========================================
+            cat > /var/www/html/index.html <<EOF
+            <html>
+            <body style="font-family:Arial;text-align:center;background:#e8f5e9;padding:50px">
+            <h1>Hello from Web Server 2</h1>
+            <h2>Private EC2 Instance</h2>
+            <p>Instance ID: $INSTANCE_ID</p>
+            <p>Availability Zone: $AZ</p>
+            <p>CloudFormation Project</p>
+            </body>
+            </html>
+            EOF
+
+            # ==========================================
+            # 4. Install CloudWatch Agent
+            # ==========================================
+            dnf install -y amazon-cloudwatch-agent
+
+            # ==========================================
+            # 5. Configure CloudWatch Agent
+            # ==========================================
+            cat > /opt/aws/amazon-cloudwatch-agent/etc/amazon-cloudwatch-agent.json <<'CWCONFIG'
+            {
+              "logs": {
+                "logs_collected": {
+                  "files": {
+                    "collect_list": [
+                      {
+                        "file_path": "/var/log/httpd/access_log",
+                        "log_group_name": "/project/web-servers",
+                        "log_stream_name": "{instance_id}/apache-access"
+                      },
+                      {
+                        "file_path": "/var/log/httpd/error_log",
+                        "log_group_name": "/project/web-servers",
+                        "log_stream_name": "{instance_id}/apache-error"
+                      }
+                    ]
+                  }
+                }
+              }
+            }
+            CWCONFIG
+
+            # ==========================================
+            # 6. Start CloudWatch Agent
+            # ==========================================
+            /opt/aws/amazon-cloudwatch-agent/bin/amazon-cloudwatch-agent-ctl \
+              -a fetch-config \
+              -m ec2 \
+              -c file:/opt/aws/amazon-cloudwatch-agent/etc/amazon-cloudwatch-agent.json \
+              -s
+
+      Tags:
+        - Key: Name
+          Value: !Sub '${EnvironmentName}-web-server-2'
+
+
+  # ==========================================
+  # 12. APPLICATION LOAD BALANCER
+  # ==========================================
+
+  ApplicationLoadBalancer:
+    Type: AWS::ElasticLoadBalancingV2::LoadBalancer
+    Properties:
+      Name: !Sub '${EnvironmentName}-public-alb'
+      Type: application
+      Scheme: internet-facing
+      IpAddressType: ipv4
+      Subnets:
+        - !Ref PublicSubnet1
+        - !Ref PublicSubnet2
+      SecurityGroups:
+        - !Ref ALBSecurityGroup
+      Tags:
+        - Key: Name
+          Value: !Sub '${EnvironmentName}-public-alb'
+
+  # ==========================================
+  # 13. TARGET GROUP
+  # ==========================================
+
+  ApplicationTargetGroup:
+    Type: AWS::ElasticLoadBalancingV2::TargetGroup
+    Properties:
+      Name: !Sub '${EnvironmentName}-web-tg'
+      VpcId: !Ref ProjectVPC
+      Protocol: HTTP
+      Port: 80
+      TargetType: instance
+      HealthCheckProtocol: HTTP
+      HealthCheckPath: /
+      HealthCheckIntervalSeconds: 30
+      HealthCheckTimeoutSeconds: 5
+      HealthyThresholdCount: 2
+      UnhealthyThresholdCount: 3
+      Matcher:
+        HttpCode: '200'
+      Targets:
+        - Id: !Ref WebServer1
+          Port: 80
+        - Id: !Ref WebServer2
+          Port: 80
+      Tags:
+        - Key: Name
+          Value: !Sub '${EnvironmentName}-web-tg'
+
+  # ==========================================
+  # 14. ALB LISTENER
+  # ==========================================
+
+  ALBListener:
+    Type: AWS::ElasticLoadBalancingV2::Listener
+    Properties:
+      LoadBalancerArn: !Ref ApplicationLoadBalancer
+      Protocol: HTTP
+      Port: 80
+      DefaultActions:
+        - Type: forward
+          TargetGroupArn: !Ref ApplicationTargetGroup
+
+
+
+  # ==========================================
+  # 15. LOG ARCHIVING IAM ROLES
+  # ==========================================
+
+  CloudWatchLogsToFirehoseRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service:
+                - logs.amazonaws.com
+            Action:
+              - sts:AssumeRole
+            Condition:
+              ArnLike:
+                aws:SourceArn: !Sub 'arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:*'
+
+      Policies:
+        - PolicyName: CloudWatchLogsToFirehosePolicy
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action:
+                  - firehose:PutRecord
+                  - firehose:PutRecordBatch
+                Resource: !GetAtt FirehoseDeliveryStream.Arn
+         
+
+# ==========================================
+# 16. FIREHOSE IAM ROLE
+# ==========================================
+
+  FirehoseDeliveryRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service:
+                - firehose.amazonaws.com
+            Action:
+              - sts:AssumeRole
+
+      Policies:
+        - PolicyName: FirehoseS3DeliveryPolicy
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action:
+                  - s3:GetBucketLocation
+                  - s3:ListBucket
+                  - s3:ListBucketMultipartUploads
+                Resource: !GetAtt LogArchiveBucket.Arn
+              - Effect: Allow
+                Action:
+                  - s3:AbortMultipartUpload
+                  - s3:GetObject
+                  - s3:PutObject
+                Resource: !Sub '${LogArchiveBucket.Arn}/*'
+
+# ==========================================
+# 17. CLOUDWATCH LOG GROUP AND S3 BUCKET
+# ==========================================
+
+  WebServerLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: /project/web-servers
+      RetentionInDays: 30
+
+  LogArchiveBucket:
+    Type: AWS::S3::Bucket
+    Properties:
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault:
+              SSEAlgorithm: AES256
+
+      OwnershipControls:
+        Rules:
+          - ObjectOwnership: BucketOwnerEnforced
+
+
+  FirehoseDeliveryStream:
+    Type: AWS::KinesisFirehose::DeliveryStream
+    DependsOn:
+      - FirehoseDeliveryRole
+    Properties:
+      DeliveryStreamType: DirectPut
+
+      ExtendedS3DestinationConfiguration:
+        BucketARN: !GetAtt LogArchiveBucket.Arn
+        RoleARN: !GetAtt FirehoseDeliveryRole.Arn
+
+        Prefix: logs/year=!{timestamp:yyyy}/month=!{timestamp:MM}/day=!{timestamp:dd}/
+
+        ErrorOutputPrefix: errors/!{firehose:error-output-type}/
+
+        BufferingHints:
+          IntervalInSeconds: 300
+          SizeInMBs: 5
+
+        ProcessingConfiguration:
+          Enabled: true
+          Processors:
+            - Type: Decompression
+              Parameters:
+                - ParameterName: CompressionFormat
+                  ParameterValue: GZIP
+                - ParameterName: DataMessageExtraction
+                  ParameterValue: 'true'
+            - Type: AppendDelimiterToRecord
+              Parameters:
+                - ParameterName: Delimiter
+                  ParameterValue: "\\n"
+
+        CompressionFormat: GZIP
+
+
+
+  LogSubscription:
+    Type: AWS::Logs::SubscriptionFilter
+    DependsOn:
+      - FirehoseDeliveryStream
+      - CloudWatchLogsToFirehoseRole
+    Properties:
+      LogGroupName: !Ref WebServerLogGroup
+      FilterName: ArchiveAllWebServerLogs
+      FilterPattern: ''
+      DestinationArn: !GetAtt FirehoseDeliveryStream.Arn
+      RoleArn: !GetAtt CloudWatchLogsToFirehoseRole.Arn
+
+# ==========================================
+# 18. SNS
+# ==========================================
+  SecurityAlertsTopic:
+    Type: AWS::SNS::Topic
+    Properties:
+      TopicName: !Sub '${EnvironmentName}-security-alerts'
+
+  SecurityAlertsEmailSubscription:
+    Type: AWS::SNS::Subscription
+    Properties:
+      Protocol: email
+      Endpoint: ahmedhanywally@gmail.com
+      TopicArn: !Ref SecurityAlertsTopic
+# ==========================================
+# 19. EventBridge rule
+# ==========================================
+  InspectorFindingsRule:
+    Type: AWS::Events::Rule
+    Properties:
+      Name: !Sub '${EnvironmentName}-inspector-findings'
+      Description: Send HIGH and CRITICAL Inspector findings to SNS
+      State: ENABLED
+      EventPattern:
+        source:
+          - aws.inspector2
+        detail-type:
+          - Inspector2 Finding
+        detail:
+          severity:
+            - HIGH
+            - CRITICAL
+          status:
+            - ACTIVE
+      Targets:
+        - Arn: !Ref SecurityAlertsTopic
+          Id: SecurityAlertsTopicTarget
+    DependsOn: SecurityAlertsTopicPolicy
+# ==========================================
+# 20. SNS topic policy
+# ==========================================
+  SecurityAlertsTopicPolicy:
+    Type: AWS::SNS::TopicPolicy
+    Properties:
+      Topics:
+        - !Ref SecurityAlertsTopic
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Sid: AllowEventBridgePublish
+            Effect: Allow
+            Principal:
+              Service: events.amazonaws.com
+            Action:
+              - sns:Publish
+            Resource: !Ref SecurityAlertsTopic
+            Condition:
+              ArnEquals:
+                aws:SourceArn: !Sub 'arn:${AWS::Partition}:events:${AWS::Region}:${AWS::AccountId}:rule/${EnvironmentName}-inspector-findings' 
+
+
+# ==========================================
+# 21. ConfigRecorderRole
+# ==========================================                
+  ConfigRecorderRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service:
+                - config.amazonaws.com
+            Action:
+              - sts:AssumeRole
+      ManagedPolicyArns:
+        - arn:aws:iam::aws:policy/service-role/AWS_ConfigRole
+
+# ==========================================
+# 22. RecordingGroup
+# ==========================================   
+  ConfigRecorder:
+    Type: AWS::Config::ConfigurationRecorder
+    Properties:
+      Name: default
+      RoleARN: !GetAtt ConfigRecorderRole.Arn
+      RecordingGroup:
+        AllSupported: false
+        IncludeGlobalResourceTypes: false
+        RecordingStrategy:
+          UseOnly: INCLUSION_BY_RESOURCE_TYPES
+        ResourceTypes:
+          - AWS::EC2::Instance
+          - AWS::EC2::VPC
+          - AWS::EC2::Subnet
+          - AWS::EC2::SecurityGroup
+          - AWS::EC2::RouteTable
+          - AWS::EC2::InternetGateway
+          - AWS::EC2::NatGateway
+          - AWS::EC2::EIP
+          - AWS::EC2::NetworkInterface
+          - AWS::EC2::Volume
+          - AWS::ElasticLoadBalancingV2::LoadBalancer
+          - AWS::S3::Bucket
+      RecordingMode:
+        RecordingFrequency: CONTINUOUS
+      StartedOnCreate: true
+
+# ==========================================
+# 23. ConfigHistoryBucket
+# ==========================================
+
+  ConfigHistoryBucket:
+    Type: AWS::S3::Bucket
+    Properties:
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault:
+              SSEAlgorithm: AES256
+      OwnershipControls:
+        Rules:
+          - ObjectOwnership: BucketOwnerEnforced
+
+
+
+
+
+# ==========================================
+# 24. AWS Config permission to write to S3
+# ==========================================
+
+  ConfigHistoryBucketPolicy:
+    Type: AWS::S3::BucketPolicy
+    Properties:
+      Bucket: !Ref ConfigHistoryBucket
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Sid: AWSConfigBucketPermissionsCheck
+            Effect: Allow
+            Principal:
+              Service: config.amazonaws.com
+            Action:
+              - s3:GetBucketAcl
+              - s3:ListBucket
+            Resource: !GetAtt ConfigHistoryBucket.Arn
+            Condition:
+              StringEquals:
+                aws:SourceAccount: !Ref AWS::AccountId
+              ArnLike:
+                aws:SourceArn: !Sub 'arn:${AWS::Partition}:config:${AWS::Region}:${AWS::AccountId}:*'
+
+          - Sid: AWSConfigBucketDelivery
+            Effect: Allow
+            Principal:
+              Service: config.amazonaws.com
+            Action:
+              - s3:PutObject
+            Resource: !Sub '${ConfigHistoryBucket.Arn}/config/AWSLogs/${AWS::AccountId}/Config/*'
+            Condition:
+              StringEquals:
+                s3:x-amz-acl: bucket-owner-full-control
+                aws:SourceAccount: !Ref AWS::AccountId
+              ArnLike:
+                aws:SourceArn: !Sub 'arn:${AWS::Partition}:config:${AWS::Region}:${AWS::AccountId}:*'
+
+# ==========================================
+# 24. Delivery Channel
+# ==========================================
+  ConfigDeliveryChannel:
+    Type: AWS::Config::DeliveryChannel
+    DependsOn:
+      - ConfigRecorder
+      - ConfigHistoryBucketPolicy
+    Properties:
+      Name: default
+      S3BucketName: !Ref ConfigHistoryBucket
+      S3KeyPrefix: config
+      ConfigSnapshotDeliveryProperties:
+        DeliveryFrequency: TwentyFour_Hours
+
+# ==========================================
+# . OUTPUTS
+# ==========================================
+
+Outputs:
+
+  VPCId:
+    Description: VPC ID
+    Value: !Ref ProjectVPC
+
+  PublicSubnet1Id:
+    Description: Public Subnet 1 ID
+    Value: !Ref PublicSubnet1
+
+  PublicSubnet2Id:
+    Description: Public Subnet 2 ID
+    Value: !Ref PublicSubnet2
+
+  PrivateSubnet1Id:
+    Description: Private Subnet 1 ID
+    Value: !Ref PrivateSubnet1
+
+  PrivateSubnet2Id:
+    Description: Private Subnet 2 ID
+    Value: !Ref PrivateSubnet2
+
+  NATGatewayId:
+    Description: NAT Gateway ID
+    Value: !Ref NatGateway
+
+  ALBDNSName:
+    Description: Public Application Load Balancer DNS
+    Value: !GetAtt ApplicationLoadBalancer.DNSName
+
+  WebsiteURL:
+    Description: Application URL
+    Value: !Sub 'http://${ApplicationLoadBalancer.DNSName}'
+
+  EC2Instance1Id:
+    Description: First EC2 instance ID
+    Value: !Ref WebServer1
+
+  EC2Instance2Id:
+    Description: Second EC2 instance ID
+    Value: !Ref WebServer2
+
+  CloudWatchLogGroupName:
+    Description: CloudWatch Logs group receiving Apache logs
+    Value: !Ref WebServerLogGroup
+
+  LogArchiveBucketName:
+    Description: Private S3 bucket storing archived logs
+    Value: !Ref LogArchiveBucket
+
+  FirehoseDeliveryStreamName:
+    Description: Firehose delivery stream archiving CloudWatch Logs to S3
+    Value: !Ref FirehoseDeliveryStream
+
+  SecurityAlertsTopicArn:
+    Description: SNS topic ARN for security notifications
+    Value: !Ref SecurityAlertsTopic
+
+  ConfigHistoryBucketName:
+    Description: S3 bucket storing AWS Config history
+    Value: !Ref ConfigHistoryBucket
+
+  ConfigRecorderName:
+    Description: AWS Config configuration recorder
+    Value: !Ref ConfigRecorder
