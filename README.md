@@ -8,16 +8,6 @@
   <strong>A full-stack flight-booking application deployed on Amazon EKS, supported by Terraform, automated CI/CD, security controls, notification processing, and cloud monitoring.</strong>
 </p>
 
-<p align="center">
-  <a href="https://github.com/AliYasser2003/SkyBook_DevSecOps/actions/workflows/ci.yml"><img src="https://github.com/AliYasser2003/SkyBook_DevSecOps/actions/workflows/ci.yml/badge.svg" alt="SkyBook CI" /></a>
-  <img src="https://img.shields.io/badge/Cloud-AWS-orange" alt="AWS" />
-  <img src="https://img.shields.io/badge/Kubernetes-EKS-326CE5" alt="Amazon EKS" />
-  <img src="https://img.shields.io/badge/IaC-Terraform-7B42BC" alt="Terraform" />
-  <img src="https://img.shields.io/badge/Focus-DevSecOps-0A7F5A" alt="DevSecOps" />
-</p>
-
-> **Project context:** Developed as a practical capstone in the DEPI — Digital Egypt Pioneers Initiative, AWS Security & Cloud Computing track.
-
 ---
 
 ## Table of Contents
@@ -57,7 +47,6 @@ The backend currently uses a **monolithic Express application**. Kubernetes is u
 - Flight search with origin, destination, date, and passenger-count filters.
 - Flight seat inventory and seat selection.
 - Booking creation with database transactions and seat reservation.
-- Idempotency key handling for booking creation.
 - Simulated payment and payment transaction records.
 - Booking cancellation and simulated refund handling.
 - Automatic expiration of unpaid bookings and release of reserved seats.
@@ -129,7 +118,7 @@ The existence of Terraform or Kubernetes configuration does not by itself prove 
 | Secrets integration | AWS Secrets Manager, External Secrets Operator |
 | Messaging | Amazon SQS, DLQ |
 | Serverless notifications | AWS Lambda, Amazon SES, DynamoDB |
-| Monitoring and logging | Amazon CloudWatch, CloudWatch Agent, Fluent Bit; Prometheus and Grafana project monitoring |
+| Monitoring and logging | Amazon CloudWatch, CloudWatch Agent |
 
 ## AWS Infrastructure
 
@@ -183,7 +172,7 @@ The CI workflow is triggered by pushes and pull requests targeting `main`. It in
 - OWASP ZAP baseline DAST against a temporary local application environment.
 - AWS OIDC identity verification on pushes to `main`.
 
-A configured workflow is not automatically a passing workflow. Check the live [GitHub Actions page](https://github.com/AliYasser2003/SkyBook_DevSecOps/actions) for current run results.
+A configured workflow is not automatically a passing workflow. Check the live [GitHub Actions page](https://github.com/AliYasser2003/SkyBook_DevSecOps/actions) for current run results. THEY PASSED BUT AFTER STOPPED THE CLUSTER IT NOT NOT.
 
 ### Continuous Deployment — `deploy.yml`
 
@@ -212,15 +201,12 @@ The backend publishes booking confirmation and cancellation events to Amazon SQS
 - Amazon SES email delivery.
 - CloudWatch log group, metric filters, and alarms for Lambda errors, throttles and duration, queue backlog, message age, DLQ messages, and processing failures.
 
-This is an asynchronous supporting workflow; it is not a separate application microservices architecture.
 
 ## Monitoring and Logging
 
 The project includes monitoring and logging work across application and AWS infrastructure:
 
-- Prometheus and Grafana are part of the project's monitoring stack and evidence.
 - CloudWatch Agent configuration collects EKS node/pod telemetry.
-- Fluent Bit configuration supports log forwarding.
 - CloudWatch dashboard and notification-worker alarms are defined in the repository.
 - S3 / Firehose resources are part of the supporting log-delivery and archival work.
 
@@ -257,7 +243,7 @@ SkyBook_DevSecOps/
 └── README.md
 ```
 
-> `CloudFormation-ALB-Project/` is a separate supporting infrastructure exercise stored in this repository; it is not the SkyBook application's primary EKS deployment path.
+> `CloudFormation-ALB-Project/` is a separate supporting infrastructure exercise stored in this repository; it is not the SkyBook application's primary EKS deployment path. It is as a simulate shows the real running.
 
 ## Run Locally
 
@@ -342,18 +328,9 @@ The repository contains infrastructure and deployment configuration for AWS. A t
 6. Apply the required Kubernetes manifests and External Secrets configuration.
 7. Verify rollout status, service endpoints, application health, database connectivity, and monitoring.
 
-Example operational commands (replace placeholders with actual environment values):
 
-```bash
-aws eks update-kubeconfig --region <AWS_REGION> --name <EKS_CLUSTER>
-kubectl get nodes
-kubectl get pods -n <NAMESPACE>
-helm list -n <NAMESPACE>
-helm status <RELEASE> -n <NAMESPACE>
-kubectl rollout status deployment/<DEPLOYMENT> -n <NAMESPACE>
-```
-
-For detailed operational guidance and safe teardown considerations, see [Documents/operations.md](Documents/operations.md).
+## For detailed operational guidance and safe teardown considerations
+see [Documents/operations.md](Documents/operations.md).
 
 ## Evidence and Documentation
 
@@ -384,6 +361,7 @@ For detailed operational guidance and safe teardown considerations, see [Documen
 | [Testing and limitations](Documents/testing-and-limitations.md) | Captured test status, implementation register, limitations, and future work |
 
 ## Implementation Boundaries
+## Implementations missed here but to do them in next Azure project
 
 SkyBook documentation distinguishes between **configured**, **deployed**, and **tested** capabilities.
 
