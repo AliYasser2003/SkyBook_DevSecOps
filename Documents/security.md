@@ -1,366 +1,350 @@
-# SkyBook Security
+# SkyBook — Security Testing and Validation
 
-## 1. Scope
+## 1. Overview
 
-This document records security controls and security-related engineering work across:
+SkyBook integrates security practices throughout application development, AWS infrastructure, Kubernetes workloads, and CI/CD automation.
 
-- The primary SkyBook application.
-- AWS infrastructure.
-- Kubernetes workloads.
-- CI/CD workflows.
-- Container supply-chain security.
-- Supporting EC2 infrastructure.
+This document describes the security controls implemented across the project, the security tools integrated into GitHub Actions, and the validation evidence used to assess their operation.
+
+The security implementation covers:
+
+- Application security.
+- Automated CI/CD security testing.
+- Container and supply-chain security.
 - AWS identity and access management.
-- Security monitoring and notification processing.
+- Network and infrastructure protection.
+- Kubernetes workload security.
+- Secrets management.
+- AWS security monitoring and logging.
 
-Security claims should be supported by source code, configuration, completed scans, deployed resource evidence, or test results.
+## 2. Automated CI/CD Security
 
-## 2. Secure Application Development
+GitHub Actions integrates automated security checks into the application development and delivery workflow.
 
-The primary SkyBook backend includes application-level security mechanisms such as:
+### Integrated Security Tools
 
-- Password hashing with bcrypt.
-- JWT-based authentication.
-- Role-based administrative authorization.
-- Request validation.
-- Helmet security headers.
-- CORS configuration.
-- Rate limiting.
-- Database transaction handling for booking operations.
+| Tool | Security Category | Purpose |
+|---|---|---|
+| npm audit | Dependency Security | Identifies known vulnerabilities in Node.js dependencies |
+| Gitleaks | Secret Scanning | Detects exposed credentials and sensitive information |
+| Semgrep | SAST | Analyzes application source code for potential security issues |
+| Trivy | Vulnerability Scanning | Scans filesystem dependencies and Docker images |
+| OWASP ZAP | DAST | Tests application behavior for common web vulnerabilities |
+| CycloneDX | SBOM | Generates a Software Bill of Materials |
+| Cosign | Supply-Chain Security | Performs keyless container image signing |
 
-### Frontend and Reverse Proxy
+### CI Security Workflow
 
-The React frontend uses Nginx within the frontend container.
+The configured GitHub Actions workflow integrates:
+
+1. Backend automated tests.
+2. JavaScript syntax validation.
+3. npm dependency auditing.
+4. Docker image building.
+5. Trivy filesystem scanning.
+6. Trivy container image scanning.
+7. CycloneDX SBOM generation.
+8. Gitleaks secret scanning.
+9. Semgrep static analysis.
+10. OWASP ZAP baseline testing against a temporary local application environment.
+11. AWS OIDC identity verification on pushes to `main`.
+
+### Security Pipeline
+
+```text
+             GitHub Repository
+                     |
+                     v
+              GitHub Actions
+                     |
+          +----------+----------+
+          |          |          |
+          v          v          v
+       Gitleaks   Semgrep    npm audit
+          |          |          |
+          +----------+----------+
+                     |
+                     v
+                 Trivy
+            Filesystem / Image
+                     |
+                     v
+                OWASP ZAP
+                DAST Testing
+                     |
+                     v
+              CycloneDX SBOM
+                     |
+                     v
+                Docker Image
+                     |
+                     v
+                Amazon ECR
+                     |
+                     v
+              Cosign Signing
+```
+
+### Continuous Deployment Security
+
+The deployment workflow extends security practices into application delivery.
+
+It includes:
+
+- AWS authentication through GitHub OIDC.
+- Container image building and scanning.
+- SBOM generation.
+- Amazon ECR image publication.
+- Keyless Cosign image signing.
+- Deployment through a CodeBuild-hosted GitHub Actions runner.
+- Helm validation and Kubernetes deployment.
+- Kubernetes rollout and health verification.
+
+GitHub OIDC provides temporary AWS credentials through an IAM trust relationship instead of requiring long-lived AWS access keys in GitHub secrets.
+
+### Validation and Results
+
+The security tools are integrated into the GitHub Actions workflows.
+
+Validation evidence includes:
+
+- Completed workflow execution results.
+- Gitleaks scan reports.
+- Semgrep analysis reports.
+- Trivy filesystem and image scan results.
+- OWASP ZAP reports.
+- npm audit results.
+- Generated CycloneDX SBOM artifacts.
+- Container image publishing results.
+- Cosign signing and verification evidence.
+- AWS OIDC authentication and deployment results.
+
+Previously completed CI runs were reported as passing. Actual completed workflow runs and their reports should be linked when publishing individual security results.
+
+A configured scanner, generated SBOM, or signing configuration should not be treated as proof of a successful scan or signature verification without its corresponding result.
+
+## 3. Application Security
+
+The primary SkyBook backend uses Node.js and Express and includes application-level security controls.
+
+| Security Control | Implementation | Purpose |
+|---|---|---|
+| Password Protection | bcrypt | Secure password hashing |
+| Authentication | JWT | Authenticated application access |
+| Authorization | Role-based authorization | Restricts administrative operations |
+| HTTP Security Headers | Helmet | Adds HTTP security headers |
+| Cross-Origin Configuration | CORS | Controls cross-origin requests |
+| Request Protection | Rate Limiting | Restricts excessive requests |
+| Input Handling | Request Validation | Validates incoming application data |
+| Database Operations | Transactions | Protects booking and seat-reservation operations |
+
+### Frontend and Nginx Security
+
+The React frontend runs inside a container using Nginx.
 
 Nginx provides:
 
 - React frontend delivery.
-- Reverse-proxy routing for API requests under `/api/`.
+- Reverse-proxy routing for `/api/` requests.
 - Internal forwarding to the backend Kubernetes Service.
 
-The reverse-proxy configuration should be reviewed alongside Kubernetes Service names, ports, and application routing rules.
+This keeps frontend-to-backend API communication within the intended application routing architecture.
 
-### Application Security Practices
+## 4. AWS Security and Identity Management
 
-- Protect authentication and authorization endpoints.
-- Validate user-supplied input.
-- Store passwords using secure password hashing.
-- Protect JWT secrets.
-- Restrict administrative operations through role-based authorization.
-- Avoid exposing database credentials or sensitive application information.
-- Use database transactions for operations involving booking and seat reservation.
+### AWS WAF
 
-Never publish authentication tokens, database passwords, JWT secrets, or other credentials.
+AWS WAF is integrated into the primary SkyBook application traffic architecture.
 
-## 3. CI/CD Security Workflow
+The reviewed configuration includes:
 
-GitHub Actions integrates automated security checks into application delivery.
+- A rate-based blocking rule.
+- AWS managed rule groups.
+- Web ACL association with the Application Load Balancer.
 
-### Security Tools
+The rate-based rule uses a blocking action.
 
-| Tool | Security Area | Purpose |
-|---|---|---|
-| Gitleaks | Secret scanning | Detect exposed credentials in repository content |
-| Semgrep | SAST | Identify potential source-code security issues |
-| OWASP ZAP | DAST | Test application behavior for common web vulnerabilities |
-| Trivy | Vulnerability scanning | Scan filesystem dependencies and container images |
-| CycloneDX | SBOM | Generate software component inventories |
-| Cosign | Image signing | Sign container images using keyless signing |
-| npm audit | Dependency security | Identify known dependency vulnerabilities |
+The managed rule groups use COUNT override actions, allowing matching requests to be recorded without actively blocking them.
 
-### CI Workflow
+### IAM Roles and Permissions
 
-The configured CI workflow includes:
+The project uses AWS IAM to control access for infrastructure, application workloads, and automation.
 
-1. Backend automated tests.
-2. JavaScript syntax validation.
-3. npm dependency audit.
-4. Docker image build.
-5. Trivy filesystem scan.
-6. Trivy image scan.
-7. CycloneDX SBOM generation.
-8. Gitleaks scanning.
-9. Semgrep analysis.
-10. OWASP ZAP baseline testing against a temporary local application environment.
-11. AWS OIDC identity verification on pushes to `main`.
-
-Previously completed CI runs were reported as passing. Review actual completed GitHub Actions runs before publishing a current pass status.
-
-### CD Workflow
-
-The deployment workflow includes:
-
-- AWS authentication through GitHub OIDC.
-- Container image build and scanning.
-- SBOM generation.
-- Amazon ECR image publication.
-- Keyless Cosign signing.
-- Deployment through a CodeBuild-hosted GitHub Actions runner.
-- Helm validation and deployment.
-- Kubernetes rollout and health verification.
-
-Deployment requires the AWS environment and associated permissions to be available.
-
-### Workflow Status Interpretation
-
-- A completed successful check is a pass.
-- A completed unsuccessful check is a failure.
-- An in-progress check is not a result.
-- A skipped check is not a failure.
-- A configured workflow does not prove that it has successfully executed.
-
-AWS OIDC verification is restricted to the appropriate push event in the configured workflow. A skipped pull-request OIDC check should not be reported as a failed authentication test.
-
-## 4. AWS Identity and Access Management
-
-### IAM Roles and Policies
-
-The repository contains IAM configuration for AWS services and application workloads.
-
-Relevant areas include:
+Relevant IAM components include:
 
 - EKS cluster and node roles.
 - Application workload permissions.
-- Lambda execution permissions.
+- Lambda execution roles.
 - EC2 instance profiles.
 - GitHub OIDC trust relationships.
 - CloudFormation-created IAM resources.
-- Security-group and resource permissions.
 
-Apply least-privilege permissions and avoid unnecessary wildcard permissions.
+### Kubernetes Workload Identity — IRSA
+
+The SkyBook backend uses IAM Roles for Service Accounts (IRSA).
+
+A Kubernetes service account is associated with an IAM role, allowing the backend to access authorized AWS services without embedding long-lived AWS credentials in the application.
 
 ### GitHub OIDC
 
 The deployment workflow uses GitHub OIDC for AWS authentication.
 
-This avoids storing long-lived AWS access keys in GitHub secrets.
+The integration includes:
 
-Review:
-
-- IAM trust relationships.
-- Allowed repository identity.
+- GitHub identity provider configuration.
+- IAM role trust relationships.
+- Repository identity restrictions.
 - Branch or environment conditions.
-- Required IAM permissions.
-- Successful workflow execution.
-
-### Kubernetes Workload Identity
-
-The SkyBook backend uses a Kubernetes service account associated with an IAM role through IAM Roles for Service Accounts (IRSA).
-
-This provides application workload access to authorized AWS services, including the documented notification and secrets-related integrations.
-
-Workload permissions should be restricted to the operations required by the backend.
+- Temporary AWS credential access.
 
 ### AWS IAM Identity Center
 
-The independent infrastructure implementation includes:
+The independent AWS infrastructure implementation also includes IAM Identity Center configuration.
 
-- IAM Identity Center configuration.
+The work includes:
+
 - Permission set creation.
 - AWS account assignments.
 - User assignments.
 - AWS CLI SSO configuration.
 - Account and role selection during CLI authentication.
 
-The captured evidence includes an AdministratorAccess permission set assigned to a user.
+The captured evidence includes an AdministratorAccess permission set assignment.
 
-This demonstrates administrative access configuration rather than a least-privilege permission design.
+## 5. Kubernetes and Container Security
 
-Purpose-specific permission sets should be used for operational roles.
+The primary application uses Kubernetes security configurations to support workload isolation and controlled resource consumption.
 
-Do not publish account IDs, personal email addresses, user identifiers, or sensitive identity information in public screenshots.
+### Kubernetes Security Controls
 
-## 5. Network and Infrastructure Protection
-
-### Primary SkyBook Infrastructure
-
-The primary application architecture includes the following security boundaries:
-
-- Public application traffic entry.
-- AWS WAF Web ACL.
-- Application Load Balancer.
-- Kubernetes Ingress and Service routing.
-- Frontend and backend workloads.
-- Nginx API reverse-proxy routing.
-- Private database connectivity.
-- Kubernetes ingress and egress controls.
-- IAM-based workload permissions.
-
-### AWS WAF
-
-The reviewed WAF Terraform configuration contains:
-
-- A rate-based blocking rule.
-- Managed rule groups with COUNT override actions.
-
-The rate-based rule is configured to block traffic exceeding its defined threshold.
-
-Managed rule groups using COUNT override actions record matching requests without actively blocking them.
-
-Verify the active Web ACL association and rule behavior before describing the deployed protection state.
-
-### Security Groups and NetworkPolicies
-
-The repository includes infrastructure and Kubernetes network-security configuration.
-
-Relevant controls include:
-
-- ALB security-group relationships.
-- Private database security groups.
-- Kubernetes NetworkPolicies.
-- Backend ingress and egress restrictions.
-- Namespace security labels.
-- Workload resource controls.
-
-Validate these controls against the active AWS environment and Kubernetes cluster.
-
-## 6. Kubernetes and Container Security
-
-### Kubernetes Security
-
-The repository contains Kubernetes security-related configuration, including:
+The repository includes:
 
 - Kubernetes NetworkPolicies.
 - Namespace security labels.
+- Kubernetes RBAC.
+- Service-account permissions.
+- External Secrets integration.
 - ResourceQuota.
 - LimitRange.
-- External Secrets integration.
-- Service-account permissions.
 - Application workload isolation.
 
-### Workload Security
+### Container Runtime Security
 
-The documented security configuration includes:
+The documented workload configuration includes:
 
 - Non-root container execution.
 - Read-only root filesystem settings.
 - RuntimeDefault seccomp configuration.
 - Container resource requests and limits.
 - Namespace-level security configuration.
-- Kubernetes RBAC permissions.
 
-Validate the actual workload manifests and active pod security contexts when recording deployment status.
+These controls help restrict container privileges and establish resource boundaries.
 
 ### Container Supply-Chain Security
 
-The CI/CD workflow integrates:
+The CI/CD pipeline integrates:
 
 - Docker image building.
 - Trivy filesystem scanning.
-- Trivy container image scanning.
+- Trivy image scanning.
 - CycloneDX SBOM generation.
 - Cosign keyless image signing.
 
-A generated SBOM or signing configuration is not proof of successful signature verification unless the corresponding result is available.
+Together, these practices improve visibility into container dependencies and support image integrity verification.
 
-## 7. Secrets Management
+## 6. Secrets Management
 
-The primary application integrates with controlled secret-management mechanisms.
+The primary application integrates AWS Secrets Manager with Kubernetes through External Secrets Operator.
 
-The repository includes:
+The documented components include:
 
 - AWS Secrets Manager.
 - External Secrets Operator.
 - Kubernetes Secrets.
 - Local environment configuration through `.env`.
 
-### Security Requirements
+External Secrets Operator synchronizes configured AWS secrets into Kubernetes for application consumption.
+
+### Secrets Security Practices
 
 - Never commit real `.env` files.
 - Never publish database passwords.
 - Never expose AWS access keys.
-- Never paste JWT secrets into documentation.
-- Restrict secret access using IAM permissions.
-- Rotate exposed credentials immediately.
-- Use example placeholders in configuration documentation.
+- Protect JWT secrets.
+- Restrict secret access through IAM permissions.
+- Rotate exposed credentials.
+- Use example placeholders in public configuration files.
 
-The documented External Secrets integration synchronizes AWS secrets into Kubernetes for application consumption.
+## 7. AWS Security Monitoring
 
-## 8. Supporting AWS Security Monitoring
+The independent CloudFormation infrastructure includes additional AWS security-monitoring components.
 
-The independent CloudFormation environment includes additional AWS security-monitoring components.
+| AWS Service | Responsibility |
+|---|---|
+| Amazon Inspector | EC2 vulnerability visibility |
+| Amazon EventBridge | Security-event routing |
+| Amazon SNS | Security notification distribution |
+| Amazon CloudWatch | Logs, metrics, and alarms |
 
-### Amazon Inspector
-
-Amazon Inspector provides EC2 vulnerability visibility.
-
-The supporting environment includes Inspector resource-coverage configuration.
-
-The captured Inspector evidence showed two virtual machines, with zero scanning and two not scanning at the captured moment.
-
-This evidence represents resource inventory and monitoring configuration, not completed vulnerability scans or clean vulnerability results.
-
-### Amazon EventBridge
-
-EventBridge is included in the supporting security notification design.
-
-Its role is to receive and route relevant AWS events.
-
-The captured evidence includes the default event bus and configured managed rules.
-
-### Amazon SNS
-
-SNS provides notification distribution for security-related events.
-
-The captured evidence showed:
-
-- Two confirmed email subscriptions.
-- One pending confirmation.
-
-A pending subscription must be confirmed before it can receive notifications.
-
-### Security Notification Flow
+### Security Notification Architecture
 
 ```text
-       Amazon Inspector
-               |
-               v
-          EventBridge
-               |
-               v
-           Amazon SNS
-               |
-               v
-       Email Subscription
+        Amazon Inspector
+                |
+                v
+           EventBridge
+                |
+                v
+            Amazon SNS
+                |
+                v
+         Email Notification
 ```
 
-The intended purpose is to provide security-event visibility through notification delivery.
+Amazon Inspector provides EC2 vulnerability visibility, EventBridge routes relevant AWS events, and SNS distributes notifications to configured email subscriptions.
 
-### Security Monitoring Evidence
+### Monitoring Evidence
 
-The captured configuration demonstrates the supporting monitoring components. Successful end-to-end notification delivery should be recorded separately when validated.
+The supporting infrastructure evidence includes:
 
-## 9. Logging and Security Visibility
+- Inspector resource coverage.
+- EventBridge rules.
+- SNS subscription configuration.
+- CloudWatch monitoring and logging.
+
+These components demonstrate the security-monitoring architecture. Successful end-to-end notification delivery and completed Inspector scans should be supported by their respective execution results.
+
+## 8. Logging and Security Visibility
 
 ### Primary EKS Environment
 
-The primary application includes CloudWatch-based monitoring and logging configuration.
+The primary SkyBook application includes CloudWatch-based observability configuration.
 
 Documented components include:
 
-- CloudWatch Agent configuration.
+- CloudWatch Agent.
 - EKS node and pod telemetry.
 - Application and system logging.
 - CloudWatch dashboards.
 - Notification-worker alarms.
 
-### Supporting EC2 Logging Pipeline
+### Independent EC2 Infrastructure Logging
 
-The separate CloudFormation environment includes centralized web-server logging.
+The separate CloudFormation implementation includes centralized logging for its private EC2 web servers.
 
 ```text
-       Private EC2 Instances
-                 |
-                 v
+        Private EC2 Instances
+                  |
+                  v
            CloudWatch Agent
-                 |
-                 v
+                  |
+                  v
             CloudWatch Logs
-                 |
-                 v
+                  |
+                  v
           Amazon Data Firehose
-                 |
-                 v
+                  |
+                  v
                Amazon S3
 ```
 
@@ -369,98 +353,44 @@ The separate CloudFormation environment includes centralized web-server logging.
 | CloudWatch Agent | Collects configured web-server logs |
 | CloudWatch Logs | Centralized log ingestion |
 | Amazon Data Firehose | Buffers and delivers log records |
-| Amazon S3 | Log archival |
+| Amazon S3 | Long-term log archival |
 
-This is the supporting EC2 infrastructure logging pipeline, separate from the primary EKS application monitoring configuration.
+This logging pipeline belongs to the independent EC2 infrastructure environment and is separate from the primary EKS application monitoring configuration.
 
-### Logging Security
+## 9. Security Evidence
 
-Review:
+Security implementation and validation evidence is maintained in the repository.
 
-- Log-group retention.
-- S3 bucket permissions.
-- Encryption configuration.
-- Firehose delivery status.
-- Access policies.
-- Sensitive information in application logs.
+Relevant evidence includes:
 
-## 10. Findings and Remediation
-
-For every completed security scan, record:
-
-| Field | Required information |
+| Security Area | Evidence |
 |---|---|
-| Date | Scan execution date |
-| Workflow | Workflow name and run ID |
-| Tool | Security tool and version |
-| Target | Application, filesystem, image, or infrastructure |
-| Result | Completed status |
-| Severity | Finding counts by severity |
-| Exclusions | Documented exclusions and false positives |
-| Remediation | Corrective action |
-| Retest | Verification of remediation |
-| Evidence | Report or workflow URL |
+| CI/CD Security | GitHub Actions workflow results |
+| Secret Scanning | Gitleaks reports |
+| SAST | Semgrep reports |
+| DAST | OWASP ZAP reports |
+| Vulnerability Scanning | Trivy reports |
+| Dependency Security | npm audit results |
+| SBOM | CycloneDX artifacts |
+| Image Signing | Cosign signing and verification results |
+| AWS Authentication | GitHub OIDC trust configuration and workflow results |
+| IAM | Roles, policies, and service-account configuration |
+| WAF | Web ACL and rule configuration |
+| Kubernetes Security | NetworkPolicies and workload security settings |
+| Secrets Management | Secrets Manager and External Secrets configuration |
+| AWS Security Monitoring | Inspector, EventBridge, and SNS evidence |
+| Logging | CloudWatch, Firehose, and S3 configuration |
 
-Do not claim zero vulnerabilities based only on a configured scanning tool.
+Before publishing evidence, remove credentials, AWS account identifiers, personal email addresses, user identifiers, and other sensitive information.
 
-## 11. Compliance Boundaries
-
-This project demonstrates security engineering practices and AWS security controls.
-
-It is not a formal GDPR, HIPAA, or PCI-DSS certification.
-
-Compliance discussions should be limited to documented technical controls, supporting evidence, identified gaps, and potential improvements.
-
-The use of security tools does not automatically establish regulatory compliance.
-
-## 12. Security Status Definitions
-
-Use these definitions throughout the repository:
-
-- **Configured:** Security configuration exists in code or infrastructure definitions.
-- **Implemented:** The functionality or control exists in the application or infrastructure.
-- **Deployed:** The control is active in the target environment.
-- **Tested:** A completed test validates the intended behavior.
-- **Planned:** The capability has not yet been implemented.
-
-Every deployed or tested security claim should reference supporting evidence.
-
-## 13. Security Evidence
-
-Store evidence in the existing repository structure.
-
-Recommended evidence includes:
-
-- Completed GitHub Actions security workflows.
-- Semgrep reports.
-- OWASP ZAP reports.
-- Gitleaks results.
-- Trivy reports.
-- SBOM artifacts.
-- Cosign verification evidence.
-- GitHub OIDC trust configuration.
-- IAM role and policy configuration.
-- Kubernetes NetworkPolicy evidence.
-- WAF association and rule configuration.
-- Inspector scan results.
-- EventBridge configuration.
-- SNS subscription status.
-- CloudWatch logging configuration.
-
-Before publishing evidence, remove credentials, account identifiers, email addresses, personal information, and other sensitive values.
-
-## 14. Future Security Improvements
+## 10. Future Security Improvements
 
 Potential future improvements include:
 
-- More granular IAM permission sets.
-- Complete least-privilege workload identity.
-- Automated image signature verification.
+- Automated container signature verification before deployment.
+- More granular IAM permission policies.
 - Additional Kubernetes admission controls.
 - Expanded runtime security monitoring.
-- Security incident response exercises.
+- Security incident-response exercises.
 - Improved vulnerability remediation tracking.
-- Tested disaster recovery and resilience procedures.
-- Advanced security integration across independently deployed Azure microservices.
-
-These improvements should be classified as planned until implemented and validated.
+- Additional automated security validation across deployment environments.
