@@ -2,348 +2,361 @@
 
 ## 1. Purpose
 
-This document describes SkyBook and its supporting AWS cloud infrastructure as one engineering capstone.
+This document describes the SkyBook flight-booking application, its primary AWS deployment architecture, and the additional AWS infrastructure simulation.
 
-It distinguishes between:
+It covers:
 
-- The primary flight-booking application and its live request path.
-- Supporting AWS infrastructure and security implementations.
-- Logging, monitoring, notification, and operational components.
-
-The architecture documentation should reflect actual source code, infrastructure definitions, deployed resources, and available evidence.
+- Primary application architecture and request flow.
+- React and Nginx frontend.
+- Node.js/Express backend and MySQL database.
+- Amazon EKS and Kubernetes components.
+- AWS infrastructure provisioned using Terraform.
+- Asynchronous notification processing.
+- Monitoring, logging, and security services.
+- Independent CloudFormation infrastructure simulation.
 
 ## 2. Primary Application Architecture
 
-The current SkyBook application uses a monolithic Node.js/Express backend, a React frontend, and a MySQL database.
+SkyBook is a full-stack flight-booking application built using React, Node.js/Express, and MySQL.
 
-The backend is not decomposed into independently deployable microservices.
+The application is deployed using Docker and Kubernetes on Amazon EKS, with AWS services supporting traffic management, database connectivity, security, notifications, and monitoring.
+
+The backend follows a monolithic Express architecture.
 
 ### Application Request Path
 
 ```text
-Passenger / Administrator
-          |
-      Web Browser
-          |
-    React Frontend
-          |
- Application Load Balancer
-          |
- Kubernetes Ingress / Service
-          |
- Node.js / Express Backend
-       on Amazon EKS
-          |
-      MySQL / RDS
+                 Internet Users
+                       |
+                       v
+                    AWS WAF
+                       |
+                       v
+             Application Load Balancer
+                 (Internet-facing)
+                       |
+                       v
+               Kubernetes Ingress
+                       |
+                       v
+                Frontend Service
+                 (ClusterIP: 80)
+                       |
+                       v
+               Frontend Pod
+                React + Nginx
+                       |
+                       v
+              Nginx Reverse Proxy
+                    (/api/)
+                       |
+                       v
+                Backend Service
+                 (ClusterIP: 5000)
+                       |
+                       v
+               Backend Deployment
+                       |
+                       v
+              Node.js / Express
+                       |
+                       v
+                Amazon RDS
+                   MySQL
 ```
 
-The exact frontend hosting path, load-balancer association, and ingress/controller must be confirmed against the active environment before documenting every connection as deployed.
+### Frontend Architecture
 
-### Application Data Flow
+The frontend uses React and Nginx.
 
-1. A passenger or administrator accesses the React application.
-2. The frontend sends API requests to the backend.
-3. Express processes authentication, authorization, flight, and booking operations.
-4. The backend validates incoming requests and applies business logic.
-5. MySQL stores application records.
-6. The frontend displays the resulting information.
+Nginx has two responsibilities:
 
-Payment processing is simulated. PDF e-ticket generation is implemented in the reviewed application documentation.
+- Serves the built React frontend application.
+- Acts as a reverse proxy for API requests under `/api/`, forwarding them to the internal Kubernetes backend Service.
 
-QR-code verification and booking rescheduling should remain future capabilities unless the corresponding application implementation and tests are verified.
+This allows the frontend to communicate with the backend through internal Kubernetes service discovery.
 
-## 3. Primary Application Components
+### Backend Architecture
 
-| Layer | Component | Responsibility |
-|---|---|---|
-| Presentation | React / Vite | Passenger and administrator interface |
-| Application | Node.js / Express | API endpoints and booking logic |
-| Data | MySQL / Amazon RDS | Persistent application data |
-| Packaging | Docker | Container image creation |
-| Registry | Amazon ECR | Container image storage |
-| Orchestration | Amazon EKS | Kubernetes workload management |
-| Deployment | Helm / Kubernetes | Application deployment configuration |
-| Infrastructure | Terraform | AWS resource provisioning |
-| Traffic | ALB / Ingress | Application traffic routing |
-| Protection | AWS WAF | Web application protection where associated |
-| Secrets | Secrets Manager / External Secrets Operator | Application secrets integration |
+The backend is built with Node.js and Express.
+
+It handles:
+
+- User registration and authentication.
+- Flight search and availability.
+- Seat selection.
+- Booking creation and management.
+- Simulated payment processing.
+- Booking cancellation and simulated refunds.
+- PDF e-ticket generation.
+- Administrative operations.
+- Notification event production.
+
+The backend connects to MySQL hosted on Amazon RDS.
+
+### Database Architecture
+
+Amazon RDS provides managed MySQL database hosting.
+
+The reviewed Terraform configuration includes:
+
+- Private database networking.
+- Storage encryption.
+- Seven-day automated backup retention.
+- Database security-group configuration.
+- Single-AZ deployment.
+
+## 3. Application Data Flow
+
+1. A passenger or administrator accesses the SkyBook frontend through a web browser.
+2. AWS WAF evaluates incoming web traffic.
+3. The Application Load Balancer receives application traffic.
+4. Kubernetes Ingress routes requests to the frontend Service.
+5. Nginx serves the React application.
+6. API requests under `/api/` are forwarded by Nginx to the backend Kubernetes Service.
+7. The Node.js/Express backend processes the request and applies application business logic.
+8. The backend reads or writes application records in Amazon RDS.
+9. The frontend displays the resulting application data.
 
 ## 4. Primary AWS Infrastructure
 
-The primary application infrastructure includes AWS networking, EKS, ECR, load balancing, IAM, database connectivity, and WAF.
+Terraform infrastructure is organized by responsibility.
 
-### Terraform Responsibilities
-
-| Directory | Resources and responsibility |
+| Directory | Responsibility |
 |---|---|
-| `terraform/eks/` | EKS cluster, managed worker node group, and add-ons |
-| `terraform/rds/` | Private MySQL RDS, subnet group, security group, encryption, and backup settings |
-| `terraform/waf/` | Regional WAF Web ACL and ALB association |
-| `terraform/notifications/` | SQS queues, Lambda, DynamoDB, IAM, and CloudWatch alarms |
+| `terraform/eks/` | EKS cluster, managed worker node group, and cluster add-ons |
+| `terraform/rds/` | Private MySQL RDS instance, subnet group, security group, encryption, and backup settings |
+| `terraform/waf/` | Regional AWS WAF Web ACL and ALB association |
+| `terraform/notifications/` | SQS queues, Lambda worker, DynamoDB idempotency table, IAM permissions, and CloudWatch alarms |
 
-### Important Configuration Boundaries
+### Supporting AWS Services
 
-- The EKS configuration references existing IAM roles and receives subnet IDs through variables.
-- The RDS configuration enables encryption and seven-day backup retention.
-- The reviewed RDS configuration disables Multi-AZ deployment.
-- The WAF rate-based rule uses a blocking action.
-- Managed WAF rule groups use COUNT override actions in the reviewed configuration.
-
-Resource definitions should not be confused with verified active resources.
+| AWS Service | Responsibility |
+|---|---|
+| Amazon ECR | Stores application container images |
+| AWS Secrets Manager | Stores application secrets |
+| External Secrets Operator | Synchronizes AWS secrets into Kubernetes |
+| Amazon SQS | Buffers booking notification events |
+| Amazon SQS DLQ | Handles messages that exceed retry processing |
+| AWS Lambda | Processes notification messages |
+| Amazon DynamoDB | Maintains notification idempotency records |
+| Amazon SES | Delivers booking emails |
+| Amazon CloudWatch | Monitoring, logs, dashboards, and alarms |
+| AWS Config | Resource configuration visibility |
+| Amazon Inspector | Vulnerability visibility |
+| AWS WAF | Web application traffic protection |
+| Amazon S3 and Data Firehose | Supporting log delivery and archival |
 
 ## 5. Kubernetes Architecture
 
-The application uses Kubernetes on Amazon EKS.
+Amazon EKS orchestrates the application workloads.
 
 The repository contains:
 
-- Backend Helm chart under `helm/skybook-backend/`.
-- Frontend deployment configuration.
-- Kubernetes ingress resources.
-- External Secrets integration.
-- NetworkPolicies.
+- Frontend workload configuration in `k8s/skybook-frontend.yaml`.
+- Backend Helm chart in `helm/skybook-backend/`.
+- Kubernetes Services.
+- Ingress configuration under `k8s/ingress/`.
+- External Secrets configuration under `k8s/external-secrets/`.
+- NetworkPolicies under `k8s/security/`.
 - Namespace security labels.
 - ResourceQuota and LimitRange.
-- CloudWatch Agent and Fluent Bit configurations.
-- Database initialization and migration jobs.
+- CloudWatch Agent and Fluent Bit configuration under `k8s/observability/`.
+- Database initialization, migration, and verification jobs.
 
-The backend remains one monolithic application workload from an application architecture perspective, even though Kubernetes can run multiple replicas of that workload.
+The frontend and backend are separate Kubernetes workloads. The backend itself remains a monolithic Express application.
 
 ## 6. Notification Architecture
 
-SkyBook includes an asynchronous notification design for booking confirmation and cancellation events.
+SkyBook uses asynchronous event processing for booking confirmation and cancellation notifications.
 
 ```text
-SkyBook Backend
-       |
-       | Booking Events
-       v
-   Amazon SQS
-       |
-       v
- AWS Lambda Worker
-       |
-       +----------> DynamoDB
-       |             Idempotency
-       |
-       +----------> Amazon SES
-                     Email Delivery
-       |
-       v
-   CloudWatch
-   Logs / Alarms
-```
+              SkyBook Backend
+                     |
+                     v
+               Amazon SQS
+             Notifications Queue
+                     |
+                     v
+                AWS Lambda
+             Python 3.12 Worker
+                /         \
+               v           v
+          DynamoDB       Amazon SES
+        Idempotency     Email Delivery
+               |
+               v
+            CloudWatch
+          Logs and Alarms
 
-### Components
+          Amazon SQS DLQ
+        Failed-Message Handling
+```
 
 | Component | Responsibility |
 |---|---|
-| Backend | Produces booking events |
-| SQS | Buffers notification messages |
-| DLQ | Stores messages that exceed retry handling |
-| Lambda | Processes notification messages |
+| Backend | Produces booking notification events |
+| Amazon SQS | Buffers notification messages |
+| Dead-letter queue | Handles messages exceeding retry processing |
+| AWS Lambda | Processes notification messages |
 | DynamoDB | Maintains idempotency records |
-| SES | Delivers email notifications |
-| CloudWatch | Monitoring and operational visibility |
+| Amazon SES | Sends booking emails |
+| CloudWatch | Provides logs, metrics, and alarms |
 
-This architecture separates booking event production from asynchronous notification processing.
+This design separates booking event production from asynchronous notification delivery.
 
-## 7. Supporting Infrastructure Architecture
+## 7. CI/CD Architecture
 
-The repository contains an independent CloudFormation implementation:
+GitHub Actions automates application validation, security checks, image building, and deployment.
+
+### Continuous Integration
+
+The configured CI workflow includes:
+
+- Node.js dependency installation.
+- Backend automated tests.
+- JavaScript syntax validation.
+- npm dependency auditing.
+- Docker image building.
+- Trivy filesystem and image scanning.
+- CycloneDX SBOM generation.
+- Gitleaks secret scanning.
+- Semgrep static analysis.
+- OWASP ZAP baseline testing.
+- AWS OIDC identity verification on pushes to `main`.
+
+### Continuous Deployment
+
+The deployment workflow includes:
+
+1. Successful CI completion.
+2. AWS authentication through GitHub OIDC.
+3. Backend image building and scanning.
+4. CycloneDX SBOM generation.
+5. Amazon ECR image publishing.
+6. Keyless Cosign image signing.
+7. CodeBuild-hosted GitHub Actions runner connectivity to EKS.
+8. Helm chart validation and deployment.
+9. Kubernetes rollout and backend health verification.
+
+## 8. Monitoring and Logging
+
+The primary EKS environment includes CloudWatch-based observability.
+
+Documented components include:
+
+- CloudWatch Agent configuration for EKS node and pod telemetry.
+- CloudWatch logging.
+- Kubernetes workload and resource visibility.
+- CloudWatch dashboards.
+- Notification-worker alarms.
+
+The supporting EC2 environment has a separate centralized logging pipeline, documented below.
+
+## 9. Independent CloudFormation Infrastructure Simulation
+
+The repository also contains a second AWS infrastructure environment in a separate AWS account.
+
+Location:
 
 `CloudFormation-ALB-Project/`
 
-This implementation demonstrates private EC2 web infrastructure behind an internet-facing Application Load Balancer.
+This environment was created to demonstrate selected SkyBook infrastructure concepts through an alternative EC2-based architecture.
 
-It is not the primary SkyBook EKS application request path.
+It is independent of the primary EKS deployment and does not host the live SkyBook application.
 
-### Supporting Infrastructure Diagram
+### Architecture Comparison
+
+| Primary SkyBook | Independent Simulation |
+|---|---|
+| Amazon EKS | Amazon EC2 |
+| Kubernetes workloads | Apache web servers |
+| Docker containers | EC2-based hosting |
+| Helm deployment | CloudFormation provisioning |
+| Kubernetes networking | VPC and subnet networking |
+| Application ingress and ALB | Application Load Balancer |
+| Terraform | AWS CloudFormation |
+
+### CloudFormation Infrastructure
+
+The CloudFormation template provisions:
+
+- Dedicated VPC.
+- Public and private subnets across two Availability Zones.
+- Internet Gateway.
+- NAT Gateway and Elastic IP.
+- Internet-facing Application Load Balancer.
+- Two private EC2 web servers.
+- Apache HTTP Server.
+- ALB target group and HTTP listener configuration.
+- Security groups restricting web traffic to the ALB.
+- IAM instance profile.
+- Systems Manager permissions.
+- CloudWatch permissions.
+
+The intended traffic architecture places the two EC2 web servers in private subnets behind the public Application Load Balancer.
+
+### Centralized Logging
 
 ```text
-                 Internet
-                    |
-                    v
-            Internet Gateway
-                    |
-                    v
-          Application Load Balancer
-             Public Subnets
-              AZ-A     AZ-B
-                |       |
-                v       v
-             Private EC2 Instances
-             Web Server 1 / 2
-              Apache HTTP
-                |
-                v
-             CloudWatch
-                |
-                v
-             Log Delivery
-                |
-                v
-           Amazon S3 Archive
+       EC2 Web Server 1 and 2
+                  |
+                  v
+           CloudWatch Agent
+                  |
+                  v
+            CloudWatch Logs
+                  |
+                  v
+          Amazon Data Firehose
+                  |
+                  v
+               Amazon S3
 ```
 
-The template also includes NAT Gateway connectivity for private-instance outbound access.
+The pipeline collects web-server logs, forwards them through CloudWatch Logs and Amazon Data Firehose, and archives them in S3.
 
-### CloudFormation Components
+### Security Monitoring
 
-| Component | Responsibility |
-|---|---|
-| VPC | Dedicated network environment |
-| Public subnets | ALB placement across two AZs |
-| Private subnets | EC2 web-server placement across two AZs |
-| Internet Gateway | Public network connectivity |
-| NAT Gateway | Outbound connectivity for private instances |
-| Elastic IP | Public address for NAT Gateway |
-| Application Load Balancer | Internet-facing HTTP traffic entry |
-| Target Group | EC2 target registration and health checks |
-| EC2 instances | Private Apache web servers |
-| Security Groups | Traffic restrictions between ALB and EC2 |
-| IAM Instance Profile | Instance-level AWS permissions |
-| Systems Manager | Managed instance access |
-| CloudWatch Agent | Log collection and monitoring |
+The supporting environment also includes:
 
-The template uses Apache HTTP Server, not Nginx.
+- Amazon Inspector for EC2 vulnerability visibility.
+- Amazon EventBridge for event routing.
+- Amazon SNS for security notifications.
+- CloudWatch for infrastructure monitoring.
 
-### Network Boundaries
-
-The intended network separation is:
-
-1. Public traffic reaches the internet-facing ALB.
-2. The ALB forwards requests to registered private EC2 instances.
-3. EC2 security-group ingress is restricted to the ALB security group.
-4. Private EC2 instances use NAT Gateway for outbound internet access.
-5. Administrative access is designed around Systems Manager permissions rather than requiring direct public EC2 access.
-
-The captured ALB screenshot shows an active load balancer but zero listeners at that captured moment. The screenshot alone does not establish a functioning traffic path.
-
-## 8. Centralized Logging Architecture
-
-The supporting EC2 infrastructure includes a logging pipeline.
-
-```text
-EC2 Web Server 1 and 2
-          |
-    CloudWatch Agent
-          |
-    CloudWatch Logs
-          |
-   Amazon Data Firehose
-          |
-       Amazon S3
-```
-
-### Logging Responsibilities
-
-| Component | Responsibility |
-|---|---|
-| CloudWatch Agent | Collects configured web-server logs |
-| CloudWatch Logs | Centralized log ingestion |
-| Amazon Data Firehose | Buffers and delivers log records |
-| Amazon S3 | Long-term log archival |
-
-The captured S3 evidence demonstrates an archive bucket, date-based log prefixes, and an archived compressed log object.
-
-This is supporting infrastructure logging, not automatically the same as the primary EKS application logging pipeline.
-
-## 9. Supporting Security Monitoring Architecture
-
-```text
-Amazon Inspector
-       |
-       v
-  EventBridge
-       |
-       v
-  Amazon SNS
-       |
-       v
- Email Notification
-```
-
-### Components
-
-| Component | Responsibility |
-|---|---|
-| Amazon Inspector | EC2 vulnerability visibility |
-| EventBridge | Event routing |
-| SNS | Notification distribution |
-| Email subscription | Security notification destination |
-
-The captured evidence shows Inspector resource coverage, EventBridge rules, and SNS subscription states.
-
-The screenshots do not establish that every Inspector finding successfully reached the final email destination.
-
-## 10. Identity and Access Management Architecture
+### Identity and Access Management
 
 AWS IAM Identity Center was configured to demonstrate centralized AWS account access.
 
-The captured evidence includes:
+The implementation includes permission sets, account assignments, AWS CLI SSO configuration, and developer authentication.
 
-- Permission set creation.
-- AdministratorAccess permission set.
-- User assignment to an AWS account.
-- AWS CLI SSO configuration.
-- Successful account and role selection during SSO setup.
+The captured permission-set evidence includes AdministratorAccess; this demonstrates administrative access configuration rather than a least-privilege permission model.
 
-The screenshots demonstrate configuration and access selection. They do not establish that the permission model follows least privilege.
+## 10. Architecture Boundaries
 
-Administrative permission sets should be restricted to appropriate administrative responsibilities.
+The primary SkyBook application and the independent CloudFormation environment are separate deployment environments.
 
-## 11. Trust Boundaries
+The primary application uses Amazon EKS, Kubernetes, React, Nginx, Express, and Amazon RDS.
 
-Relevant trust boundaries include:
+The second environment demonstrates EC2-based infrastructure, Apache web servers, multi-AZ networking, Application Load Balancing, and centralized logging.
 
-| Boundary | Security responsibility |
-|---|---|
-| Public client traffic | Application entry and web protection |
-| ALB to application | Restricted traffic routing |
-| Application to database | Private database connectivity |
-| CI/CD to AWS | GitHub OIDC and IAM permissions |
-| Kubernetes workload identity | Service-account permissions |
-| Application administration | Authentication and role authorization |
-| Public subnet to private subnet | Network security-group boundaries |
-| Private EC2 outbound traffic | NAT Gateway |
-| AWS administration | IAM Identity Center access |
-| Security notifications | EventBridge and SNS routing |
+The two environments should be documented separately when describing deployment paths, runtime evidence, and availability characteristics.
 
-## 12. Architecture Evidence
+## 11. Architecture Evidence
 
-Architecture evidence should include:
+Relevant evidence is stored in `PROOF_of_WORK/`.
 
-- Final SkyBook architecture diagram.
-- VPC and subnet evidence.
-- EKS cluster and workload screenshots.
-- Load-balancer configuration and target health.
+Examples include:
+
+- Primary AWS architecture diagram.
+- EKS cluster and Kubernetes workloads.
+- Frontend and backend deployment configuration.
+- ALB, ingress, and WAF configuration.
 - RDS configuration.
-- WAF association and rules.
-- CloudFormation template and change-set evidence.
-- EC2 instance placement.
-- CloudWatch logging evidence.
-- Firehose and S3 archival evidence.
-- Inspector, EventBridge, and SNS evidence.
-- IAM Identity Center configuration.
-
-## 13. Architecture Boundaries and Future Evolution
-
-The current application backend is monolithic Express on EKS.
-
-The separate CloudFormation implementation demonstrates a private EC2 web tier behind an ALB.
-
-Neither implementation should be described as an independently deployable microservices platform.
-
-Future architectural work will be explored in a separate Azure project, focusing on:
-
-- Independently deployable microservices.
-- High availability across Azure Availability Zones.
-- Nginx-based web infrastructure.
-- Enterprise network segmentation.
-- Distributed messaging and service communication.
-- Independent scaling and fault isolation.
-- Advanced observability.
-- Disaster recovery and resilience testing.
-
-The Azure project represents a separate architectural evolution, not an existing SkyBook deployment capability.
+- Terraform provisioning evidence.
+- CI/CD workflow evidence.
+- Notification infrastructure.
+- CloudFormation template and EC2 infrastructure.
+- CloudWatch logging and S3 archival.
+- Inspector, EventBridge, SNS, and IAM Identity Center evidence.
