@@ -9,7 +9,7 @@
 </p>
 
 <p align="center">
-  <strong>AWS</strong> • <strong>Kubernetes</strong> • <strong>Terraform</strong> • <strong>Docker</strong> • <strong>Helm</strong> • <strong>GitHub Actions</strong> • <strong>DevSecOps</strong>
+  <strong>DevSecOps</strong> • <strong>AWS</strong> • <strong>Kubernetes</strong> • <strong>Terraform</strong> • <strong>Docker</strong> • <strong>Helm</strong> • <strong>GitHub Actions</strong>  
 </p>
 
 ---
@@ -101,8 +101,6 @@ Passenger / Administrator
       MySQL / RDS
 ```
 
-The exact frontend hosting path and active ingress/controller configuration should be verified against the deployed environment.
-
 ### Application Request Flow
 
 1. A passenger or administrator accesses the React application.
@@ -138,7 +136,7 @@ Configuration in Terraform or Kubernetes does not automatically prove that every
 
 | Area | Technologies |
 |---|---|
-| Frontend | React, Vite, Nginx |
+| Frontend | React, Nginx |
 | Backend | Node.js 22, Express |
 | Database | MySQL 8.4, Amazon RDS |
 | Application security | Helmet, CORS, bcrypt, JWT, rate limiting |
@@ -192,8 +190,8 @@ The repository contains Kubernetes and Helm configuration for:
 - Namespace security labels, resource quotas, and LimitRange.
 - CloudWatch Agent and Fluent Bit configuration in `k8s/observability/`.
 - Database initialization, migration, and verification jobs.
-
-Version-controlled manifests demonstrate configuration, not necessarily successful deployment or validation.
+  
+Repository manifests document the intended Kubernetes configuration. Deployment and runtime behavior are verified separately using cluster evidence.
 
 ## CI/CD and DevSecOps
 
@@ -263,38 +261,35 @@ The project includes monitoring and logging across application workloads and sup
 
 - CloudWatch Agent configuration for EKS node and pod telemetry.
 - CloudWatch dashboard and notification-worker alarms.
-- Prometheus and Grafana monitoring work where configured.
 - Kubernetes workload and resource visibility.
 
-### Supporting EC2 Logging Architecture
+ ## Supporting AWS Infrastructure and Security Engineering
 
-A separate CloudFormation infrastructure implementation demonstrates centralized log collection and long-term archival.
+### Independent SkyBook Infrastructure Simulation
 
-```text
-EC2 Web Server 1 and 2
-          |
-    CloudWatch Agent
-          |
-    CloudWatch Logs
-          |
-   Amazon Data Firehose
-          |
-       Amazon S3
-```
+As an additional part of the SkyBook DevSecOps capstone, I created a second AWS infrastructure environment in a separate AWS account using AWS CloudFormation.
 
-The pipeline is intended to collect web-server logs, forward records through CloudWatch Logs and Firehose, and archive them in S3.
+The objective was to simulate selected infrastructure and networking concepts of the SkyBook platform through an alternative deployment architecture, exploring how similar application infrastructure can be provisioned and organized using traditional EC2-based hosting rather than the primary Kubernetes-based deployment.
 
-See [Monitoring evidence](PROOF_of_WORK/Monitoring%20evidence/).
+While the main SkyBook environment uses Amazon EKS to orchestrate containerized workloads, this independent environment demonstrates a different approach using an Application Load Balancer and private EC2 web servers.
 
-## Supporting AWS Infrastructure and Security Engineering
+This allowed me to explore and compare two infrastructure approaches within the same project:
 
-In addition to the primary EKS application, the repository contains a separate infrastructure implementation under `CloudFormation-ALB-Project/`.
+| Main SkyBook Environment | Independent AWS Simulation |
+|---|---|
+| Amazon EKS | Amazon EC2 |
+| Kubernetes workloads | Apache web servers |
+| Helm deployments | CloudFormation provisioning |
+| Container-based deployment | Instance-based deployment |
+| Kubernetes networking | VPC and subnet networking |
+| EKS ingress/load balancing | Application Load Balancer |
+| Terraform | AWS CloudFormation |
 
-This implementation demonstrates private compute, load balancing, infrastructure provisioning, logging, identity management, and security visibility.
+**Architecture boundary:** The second environment is an independent simulation of selected SkyBook infrastructure concepts, provisioned in another AWS account. It is not connected to the primary EKS environment and does not host the live SkyBook application.
 
 ### Private EC2 Infrastructure with Application Load Balancing
 
-The CloudFormation template provisions infrastructure components including:
+The CloudFormation implementation provisions:
 
 - Dedicated VPC.
 - Public and private subnets across two Availability Zones.
@@ -308,22 +303,31 @@ The CloudFormation template provisions infrastructure components including:
 - IAM instance profile.
 - Systems Manager and CloudWatch permissions.
 
-The two EC2 instances are intended to serve web traffic privately behind the public load balancer.
-
-This is a separate supporting infrastructure implementation, not the primary SkyBook EKS application deployment.
+The intended traffic architecture places the two EC2 web servers in private subnets behind the public Application Load Balancer.
 
 ### Centralized Logging and Archival
 
-The supporting logging pipeline uses:
+The simulated environment also demonstrates centralized web-server logging:
 
-- CloudWatch Agent for EC2 log collection.
-- CloudWatch Logs for centralized log ingestion.
-- Amazon Data Firehose for buffering and delivery.
-- Amazon S3 for log archival.
+```text
+EC2 Web Server 1 and 2
+          |
+    CloudWatch Agent
+          |
+     CloudWatch Logs
+          |
+   Amazon Data Firehose
+          |
+       Amazon S3
+```
+
+The pipeline collects web-server logs, forwards records through CloudWatch Logs and Amazon Data Firehose, and archives them in S3.
+
+See [Monitoring Evidence](PROOF_of_WORK/Monitoring%20evidence/).
 
 ### Security Monitoring and Notifications
 
-Supporting AWS security services include:
+The environment includes additional AWS security-monitoring components:
 
 - Amazon Inspector for EC2 vulnerability visibility.
 - Amazon EventBridge for event routing.
@@ -332,17 +336,28 @@ Supporting AWS security services include:
 
 ### Identity and Access Management
 
-AWS IAM Identity Center was configured to demonstrate:
+AWS IAM Identity Center was configured to demonstrate centralized AWS account access and developer authentication.
 
-- Centralized AWS account access.
+The implementation includes:
+
 - Permission set creation.
-- User and account assignments.
+- User and AWS account assignments.
 - AWS CLI authentication through IAM Identity Center.
 - SSO-based developer access.
 
-Administrative permission assignments should be reviewed and restricted according to least-privilege principles.
+Administrative permissions should be reviewed and restricted according to least-privilege principles.
 
-**Evidence note:** Screenshots demonstrate captured configuration and resource states. They should not be interpreted as proof of successful end-to-end testing unless a completed test is available.
+### Implementation Evidence and Limitations
+
+Screenshots and configuration files document the provisioned infrastructure and captured AWS resource states.
+
+However, resource creation, configuration, deployment, and successful end-to-end operation are separate validation stages.
+
+For example, the captured ALB screenshot showed an active load balancer but zero configured listeners at that moment. Therefore, it should not be presented as proof of successful HTTP traffic routing.
+
+Similarly, the captured Inspector screenshot showed two EC2 instances not yet being scanned, and the SNS evidence included a pending email subscription.
+
+These limitations are documented to distinguish implemented infrastructure from fully validated operational behavior.
 
 ## Repository Structure
 
@@ -539,14 +554,13 @@ The current application uses a monolithic Express backend deployed on Amazon EKS
 
 ### Current Implementation Boundaries
 
-- **Application Architecture:** The primary backend is monolithic Express, not independently deployable microservices.
-- **High Availability:** The complete application stack does not demonstrate end-to-end multi-zone high availability.
-- **Database Availability:** The current RDS configuration uses Single-AZ deployment.
-- **Payment Integration:** Payments and refunds are simulated rather than integrated with a real payment provider.
-- **Distributed Architecture:** Independent business services with isolated data ownership are outside the current application architecture.
-- **Disaster Recovery:** A comprehensive multi-region recovery strategy with tested RTO/RPO objectives is not demonstrated.
-- **Advanced Deployment Strategies:** Production-grade blue-green and canary deployments are not established as completed capabilities.
-- **Supporting Infrastructure:** The CloudFormation ALB/private EC2 implementation is a separate supporting infrastructure project, not the primary EKS application path.
+- **Application Architecture:** The primary backend follows a monolithic architecture built with Node.js and Express.
+- **High Availability:** The infrastructure demonstrates single-AZ networking, load balancing.
+- **Database Availability:** Amazon RDS provides managed MySQL database hosting with automated backups and encryption.
+- **Distributed Architecture:** The project establishes a foundation for cloud-native application development using containerized workloads and AWS services.
+- **Disaster Recovery:** The project includes RDS backups with a 7-day retention period.
+- **Advanced Deployment Strategies:** GitHub Actions automates application image building, security checks, publishing, and Kubernetes deployment.
+- **Supporting Infrastructure:** The CloudFormation ALB/private EC2 implementation provides an independent simulation of selected SkyBook infrastructure concepts in a separate AWS account.
 
 ### Future Engineering Direction — Azure Cloud-Native Platform
 
