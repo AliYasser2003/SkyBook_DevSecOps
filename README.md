@@ -5,7 +5,11 @@
 </p>
 
 <p align="center">
-  <strong>A full-stack flight-booking application deployed on Amazon EKS, supported by Terraform, automated CI/CD, security controls, notification processing, and cloud monitoring.</strong>
+  <strong>A full-stack flight-booking application deployed on Amazon EKS, supported by Terraform, automated CI/CD, security controls, event-driven notifications, and cloud infrastructure monitoring.</strong>
+</p>
+
+<p align="center">
+  <strong>AWS</strong> • <strong>Kubernetes</strong> • <strong>Terraform</strong> • <strong>Docker</strong> • <strong>Helm</strong> • <strong>GitHub Actions</strong> • <strong>DevSecOps</strong>
 </p>
 
 ---
@@ -21,33 +25,41 @@
 - [CI/CD and DevSecOps](#cicd-and-devsecops)
 - [Notifications and Event Processing](#notifications-and-event-processing)
 - [Monitoring and Logging](#monitoring-and-logging)
+- [Supporting AWS Infrastructure and Security Engineering](#supporting-aws-infrastructure-and-security-engineering)
 - [Repository Structure](#repository-structure)
 - [Run Locally](#run-locally)
 - [Deployment Overview](#deployment-overview)
-- [Evidence and Documentation](#evidence-and-documentation)
-- [Implementation Boundaries](#implementation-boundaries)
+- [Evidence and Technical Documentation](#evidence-and-technical-documentation)
+- [Implementation Boundaries and Future Architecture](#implementation-boundaries-and-future-architecture)
 - [Acknowledgements](#acknowledgements)
+
+---
 
 ## Project Overview
 
-SkyBook is a web-based flight-booking platform. Passengers can discover available flights, choose seats, create bookings, complete a simulated payment flow, manage booking status, and download a PDF e-ticket. Administrators can manage flight and booking data.
+SkyBook is a web-based flight-booking platform that allows passengers to explore flights, select seats, create bookings, complete a simulated payment workflow, manage booking status, and download PDF e-tickets.
 
-The project brings together two connected engineering concerns:
+Administrators can manage flight information and booking records through protected administrative functionality.
+
+The project combines two major engineering areas:
 
 1. **Application platform:** React, Node.js/Express, and MySQL, packaged with Docker and deployed to Kubernetes on Amazon EKS.
-2. **Cloud and DevSecOps platform:** AWS infrastructure provisioned with Terraform, GitHub Actions automation, security scanning, container supply-chain controls, notification processing, and operational monitoring.
+2. **Cloud and DevSecOps platform:** AWS infrastructure provisioned using Terraform, GitHub Actions automation, security scanning, container supply-chain controls, event-driven notifications, and operational monitoring.
 
-The backend currently uses a **monolithic Express application**. Kubernetes is used to package, deploy, and operate the application; the backend is not represented as a set of independent microservices.
+The primary application backend currently follows a **monolithic architecture**. Kubernetes provides application orchestration and deployment management; the backend is not represented as independently deployable microservices.
+
+In addition to the main application, the repository contains a separate CloudFormation-based infrastructure implementation demonstrating private EC2 deployment, Application Load Balancing, centralized logging, and AWS security monitoring.
 
 ## Application Features
 
-### Passenger experience
+### Passenger Experience
 
-- User registration and login using password hashing and JWT-based sessions.
-- Flight search with origin, destination, date, and passenger-count filters.
-- Flight seat inventory and seat selection.
+- User registration and authentication.
+- Password hashing and JWT-based sessions.
+- Flight search with origin, destination, travel date, and passenger filters.
+- Flight availability and seat selection.
 - Booking creation with database transactions and seat reservation.
-- Simulated payment and payment transaction records.
+- Simulated payment processing and transaction records.
 - Booking cancellation and simulated refund handling.
 - Automatic expiration of unpaid bookings and release of reserved seats.
 - PDF e-ticket generation for confirmed bookings.
@@ -59,42 +71,68 @@ The backend currently uses a **monolithic Express application**. Kubernetes is u
 - Flight creation and management.
 - Administrative flight and booking views.
 
-**Payment note:** The payment workflow is simulated. SkyBook does not integrate a real payment processor or move real funds.
+**Payment limitation:** Payment and refund workflows are simulated. The application does not integrate with a real payment provider or process real financial transactions.
 
 ## Architecture
 
-The following diagram is the project's architecture reference. Read it together with [Documents/architecture.md](Documents/architecture.md): some AWS services are supporting security, logging, or notification components rather than part of every user request.
+The following diagram represents the primary SkyBook application and its supporting AWS environment. Supporting infrastructure projects are documented separately from the main application request path.
 
 <p align="center">
   <a href="PROOF_of_WORK/diagram/SkyBook%20AWS%20Security%20Diagram%20Architecture.png">
-    <img src="PROOF_of_WORK/diagram/SkyBook%20AWS%20Security%20Diagram%20Architecture.png" alt="SkyBook AWS security and system architecture diagram" width="1000" />
+    <img src="PROOF_of_WORK/diagram/SkyBook%20AWS%20Security%20Diagram%20Architecture.png" alt="SkyBook AWS architecture diagram" width="1000" />
   </a>
 </p>
 
-### Main application request path
+### Main Application Request Path
 
-1. A passenger or administrator accesses the React web application.
-2. Application traffic reaches the AWS load-balancing and web-protection layer configured for the environment.
-3. Kubernetes ingress/service routing directs traffic to application workloads on Amazon EKS.
-4. The Node.js/Express backend validates and processes requests.
+```text
+Passenger / Administrator
+          |
+      Web Browser
+          |
+    React Frontend
+          |
+ Application Load Balancer
+          |
+ Kubernetes Ingress / Service
+          |
+ Node.js / Express Backend
+          |
+      MySQL / RDS
+```
+
+The exact frontend hosting path and active ingress/controller configuration should be verified against the deployed environment.
+
+### Application Request Flow
+
+1. A passenger or administrator accesses the React application.
+2. Application traffic reaches the configured AWS load-balancing and web-protection layer.
+3. Kubernetes ingress and service routing direct requests to the backend workload on Amazon EKS.
+4. Express validates and processes application requests.
 5. The backend reads and writes application records in MySQL hosted on Amazon RDS.
-6. The frontend presents the resulting flight, seat, booking, or account information.
+6. The frontend displays the resulting flight, seat, booking, or account information.
 
-### Supporting cloud services
+### Supporting AWS Services
 
-The repository also contains infrastructure and configuration for:
+The primary application is supported by additional AWS services and configurations:
 
-- Amazon ECR for container image storage.
-- AWS Secrets Manager and External Secrets Operator for application secrets integration.
-- Amazon SQS and a dead-letter queue for booking notification events.
-- AWS Lambda for notification processing.
-- Amazon DynamoDB for notification idempotency records.
-- Amazon SES for booking email delivery.
-- Amazon CloudWatch for logs, metrics, and alarms.
-- AWS Config and Amazon Inspector for supporting governance and security visibility.
-- Amazon S3 / Firehose components for log delivery and archival where configured.
+| Service | Responsibility |
+|---|---|
+| Amazon ECR | Container image storage |
+| AWS Secrets Manager | Application secret storage |
+| External Secrets Operator | Kubernetes secrets integration |
+| Amazon SQS | Booking notification messaging |
+| Amazon SQS DLQ | Failed-message handling |
+| AWS Lambda | Notification processing |
+| Amazon DynamoDB | Notification idempotency records |
+| Amazon SES | Booking email delivery |
+| Amazon CloudWatch | Logs, metrics, dashboards, and alarms |
+| AWS Config | Resource configuration visibility |
+| Amazon Inspector | Vulnerability visibility |
+| AWS WAF | Web application protection where associated |
+| Amazon S3 / Firehose | Supporting log delivery and archival |
 
-The existence of Terraform or Kubernetes configuration does not by itself prove that a resource is currently deployed. Deployment status should be supported by the linked evidence and current AWS state.
+Configuration in Terraform or Kubernetes does not automatically prove that every resource is currently deployed or active.
 
 ## Technology Stack
 
@@ -119,24 +157,28 @@ The existence of Terraform or Kubernetes configuration does not by itself prove 
 | Messaging | Amazon SQS, DLQ |
 | Serverless notifications | AWS Lambda, Amazon SES, DynamoDB |
 | Monitoring and logging | Amazon CloudWatch, CloudWatch Agent |
+| Supporting infrastructure | ALB, EC2, NAT Gateway, Firehose, S3 |
+| Identity management | AWS IAM Identity Center |
 
 ## AWS Infrastructure
 
-Terraform code is separated by responsibility:
+Terraform code is separated by responsibility.
 
-| Terraform directory | Responsibility |
+| Directory | Responsibility |
 |---|---|
 | `terraform/eks/` | EKS control plane, managed worker node group, and cluster add-ons |
 | `terraform/rds/` | Private MySQL RDS instance, subnet group, security group, encryption, and backup settings |
 | `terraform/waf/` | Regional AWS WAF Web ACL and ALB association |
 | `terraform/notifications/` | SQS queues, Lambda worker, DynamoDB idempotency table, IAM permissions, and CloudWatch alarms |
 
-Important configuration details:
+### Important Infrastructure Details
 
 - The EKS Terraform configuration references existing IAM roles and accepts subnet IDs and public endpoint CIDRs as variables.
-- The RDS configuration sets the database to private access, enables storage encryption, configures seven-day backup retention, and disables Multi-AZ.
-- The WAF configuration includes a rate-based blocking rule. The managed rule groups in the current Terraform file use **COUNT override actions**, so they should not be described as actively blocking those managed-rule matches.
-- Review Terraform variables, account, region, state, and existing resources before applying or destroying infrastructure.
+- The RDS configuration enables storage encryption and seven-day backup retention.
+- The current RDS Terraform configuration disables Multi-AZ deployment.
+- The WAF configuration contains a rate-based blocking rule.
+- Managed WAF rule groups use COUNT override actions in the reviewed Terraform configuration.
+- Infrastructure operations require checking the AWS account, region, Terraform state, and existing resources before applying or destroying changes.
 
 ## Kubernetes and Workload Security
 
@@ -151,7 +193,7 @@ The repository contains Kubernetes and Helm configuration for:
 - CloudWatch Agent and Fluent Bit configuration in `k8s/observability/`.
 - Database initialization, migration, and verification jobs.
 
-A manifest in Git proves that configuration is version-controlled; it does not by itself prove that the resource is deployed or that a policy has been tested in a live cluster.
+Version-controlled manifests demonstrate configuration, not necessarily successful deployment or validation.
 
 ## CI/CD and DevSecOps
 
@@ -159,91 +201,206 @@ Automation is defined in `.github/workflows/`.
 
 ### Continuous Integration — `ci.yml`
 
-The CI workflow is triggered by pushes and pull requests targeting `main`. It includes:
+The CI workflow is triggered by pushes and pull requests targeting `main`.
 
-- Node.js 22 dependency installation and backend tests.
-- JavaScript syntax validation.
-- npm dependency audit.
-- Backend Docker image build.
-- Trivy filesystem and image scanning.
-- CycloneDX SBOM generation and artifact upload.
-- Gitleaks secret scanning.
-- Semgrep static analysis.
-- OWASP ZAP baseline DAST against a temporary local application environment.
-- AWS OIDC identity verification on pushes to `main`.
+Its configured stages include:
 
-A configured workflow is not automatically a passing workflow. Check the live [GitHub Actions page](https://github.com/AliYasser2003/SkyBook_DevSecOps/actions) for current run results. THEY PASSED BUT AFTER STOPPED THE CLUSTER IT NOT NOT.
+1. Node.js 22 dependency installation.
+2. Backend automated tests.
+3. JavaScript syntax validation.
+4. npm dependency audit.
+5. Backend Docker image build.
+6. Trivy filesystem and image scanning.
+7. CycloneDX SBOM generation and artifact upload.
+8. Gitleaks secret scanning.
+9. Semgrep static analysis.
+10. OWASP ZAP baseline DAST against a temporary local application environment.
+11. AWS OIDC identity verification on pushes to `main`.
+
+Previously completed CI runs were reported as passing. Current results should be checked in the [GitHub Actions workflow history](https://github.com/AliYasser2003/SkyBook_DevSecOps/actions).
+
+Stopping the EKS cluster does not inherently prevent the independent CI stages from running. The deployment workflow has separate infrastructure dependencies.
 
 ### Continuous Deployment — `deploy.yml`
 
-The deployment workflow listens for completion of the SkyBook CI workflow. Its jobs are designed to:
+The deployment workflow listens for completion of the SkyBook CI workflow.
 
-1. Continue only after a successful CI run on the repository's `main` branch.
+Its configured deployment process includes:
+
+1. Continue only after successful CI on the repository's `main` branch.
 2. Authenticate to AWS using GitHub OIDC.
 3. Build and scan the backend container image.
 4. Generate a CycloneDX SBOM.
 5. Push the image to Amazon ECR.
-6. Sign the image with keyless Cosign.
+6. Sign the image using keyless Cosign.
 7. Use a CodeBuild-hosted GitHub Actions runner to connect to EKS.
 8. Validate and deploy the Helm chart.
-9. Verify the Kubernetes rollout and backend health endpoint.
+9. Verify Kubernetes rollout status and the backend health endpoint.
 
-Deployment depends on the required GitHub secrets, AWS IAM trust configuration, ECR repository, EKS cluster, and CodeBuild runner being available and correctly configured.
+Successful deployment requires the appropriate AWS IAM trust configuration, GitHub configuration, ECR repository, active EKS infrastructure, and CodeBuild runner.
 
 ## Notifications and Event Processing
 
-The backend publishes booking confirmation and cancellation events to Amazon SQS. The Terraform notification stack defines:
+SkyBook uses an event-driven notification design for booking confirmation and cancellation events.
 
-- A main notification queue.
-- An encrypted dead-letter queue with a redrive policy.
-- A Python 3.12 Lambda notification worker.
-- DynamoDB records for notification idempotency.
+The notification infrastructure includes:
+
+- Amazon SQS main notification queue.
+- Encrypted dead-letter queue with redrive policy.
+- Python 3.12 AWS Lambda notification worker.
+- DynamoDB notification idempotency records.
 - Amazon SES email delivery.
-- CloudWatch log group, metric filters, and alarms for Lambda errors, throttles and duration, queue backlog, message age, DLQ messages, and processing failures.
+- CloudWatch log groups and monitoring.
+- Metric filters and alarms for processing failures, queue backlog, message age, throttling, and Lambda errors.
 
+The notification architecture separates message production from asynchronous email processing.
 
 ## Monitoring and Logging
 
-The project includes monitoring and logging work across application and AWS infrastructure:
+The project includes monitoring and logging across application workloads and supporting AWS infrastructure.
 
-- CloudWatch Agent configuration collects EKS node/pod telemetry.
-- CloudWatch dashboard and notification-worker alarms are defined in the repository.
-- S3 / Firehose resources are part of the supporting log-delivery and archival work.
+### Application and Kubernetes Monitoring
+
+- CloudWatch Agent configuration for EKS node and pod telemetry.
+- CloudWatch dashboard and notification-worker alarms.
+- Prometheus and Grafana monitoring work where configured.
+- Kubernetes workload and resource visibility.
+
+### Supporting EC2 Logging Architecture
+
+A separate CloudFormation infrastructure implementation demonstrates centralized log collection and long-term archival.
+
+```text
+EC2 Web Server 1 and 2
+          |
+    CloudWatch Agent
+          |
+    CloudWatch Logs
+          |
+   Amazon Data Firehose
+          |
+       Amazon S3
+```
+
+The pipeline is intended to collect web-server logs, forward records through CloudWatch Logs and Firehose, and archive them in S3.
 
 See [Monitoring evidence](PROOF_of_WORK/Monitoring%20evidence/).
+
+## Supporting AWS Infrastructure and Security Engineering
+
+In addition to the primary EKS application, the repository contains a separate infrastructure implementation under `CloudFormation-ALB-Project/`.
+
+This implementation demonstrates private compute, load balancing, infrastructure provisioning, logging, identity management, and security visibility.
+
+### Private EC2 Infrastructure with Application Load Balancing
+
+The CloudFormation template provisions infrastructure components including:
+
+- Dedicated VPC.
+- Public and private subnets across two Availability Zones.
+- Internet Gateway.
+- NAT Gateway and Elastic IP.
+- Internet-facing Application Load Balancer.
+- Two private EC2 web servers.
+- Apache HTTP Server installation.
+- ALB target group and HTTP listener configuration.
+- Security groups restricting inbound web traffic to the load balancer.
+- IAM instance profile.
+- Systems Manager and CloudWatch permissions.
+
+The two EC2 instances are intended to serve web traffic privately behind the public load balancer.
+
+This is a separate supporting infrastructure implementation, not the primary SkyBook EKS application deployment.
+
+### Centralized Logging and Archival
+
+The supporting logging pipeline uses:
+
+- CloudWatch Agent for EC2 log collection.
+- CloudWatch Logs for centralized log ingestion.
+- Amazon Data Firehose for buffering and delivery.
+- Amazon S3 for log archival.
+
+### Security Monitoring and Notifications
+
+Supporting AWS security services include:
+
+- Amazon Inspector for EC2 vulnerability visibility.
+- Amazon EventBridge for event routing.
+- Amazon SNS for security notifications.
+- CloudWatch for infrastructure metrics and monitoring.
+
+### Identity and Access Management
+
+AWS IAM Identity Center was configured to demonstrate:
+
+- Centralized AWS account access.
+- Permission set creation.
+- User and account assignments.
+- AWS CLI authentication through IAM Identity Center.
+- SSO-based developer access.
+
+Administrative permission assignments should be reviewed and restricted according to least-privilege principles.
+
+**Evidence note:** Screenshots demonstrate captured configuration and resource states. They should not be interpreted as proof of successful end-to-end testing unless a completed test is available.
 
 ## Repository Structure
 
 ```text
 SkyBook_DevSecOps/
-├── .github/workflows/          # CI, deployment, and AWS/CodeBuild tests
+├── .github/
+│   └── workflows/                  # CI, deployment, AWS and CodeBuild workflows
+│
 ├── backend/
-│   ├── migrations/             # Additive MySQL migrations
+│   ├── migrations/                 # Additive MySQL migrations
 │   ├── src/
-│   │   ├── config/             # Database configuration
-│   │   ├── middleware/         # Authentication and admin authorization
-│   │   ├── routes/              # Auth, flights, bookings, catalog APIs
-│   │   └── services/            # Booking expiry, email, notifications, PDF ticket
-│   └── tests/                   # Backend tests
-├── frontend/                   # React + Vite application and Nginx config
-├── database/                   # Initial MySQL schema and sample flights
+│   │   ├── config/
+│   │   ├── middleware/
+│   │   ├── routes/
+│   │   └── services/
+│   └── tests/
+│
+├── frontend/                       # React + Vite application and Nginx config
+├── database/                       # Initial MySQL schema and sample data
+│
 ├── terraform/
 │   ├── eks/
 │   ├── rds/
 │   ├── waf/
 │   └── notifications/
-├── helm/skybook-backend/        # Backend Helm chart
-├── k8s/                         # Ingress, security, secrets, observability
-├── CloudFormation-ALB-Project/  # Supporting ALB/private EC2 exercise
-├── Documents/                   # Architecture, security, operations, test notes
-├── PROOF_of_WORK/               # AWS, CI/CD, Kubernetes, Terraform, security evidence
-├── Inphographic/                # Project infographic
-├── docker-compose.yml           # Local development environment
-├── .env.example                 # Environment variable template
+│
+├── helm/
+│   └── skybook-backend/
+│
+├── k8s/
+│   ├── ingress/
+│   ├── security/
+│   ├── external-secrets/
+│   └── observability/
+│
+├── CloudFormation-ALB-Project/     # Supporting ALB/private EC2 implementation
+│
+├── Documents/
+│   ├── architecture.md
+│   ├── operations.md
+│   ├── security.md
+│   └── testing-and-limitations.md
+│
+├── PROOF_of_WORK/
+│   ├── AWS evidence/
+│   ├── CICD/
+│   ├── k8s evidence/
+│   ├── Terraform evidence/
+│   ├── Security evidence/
+│   ├── Monitoring evidence/
+│   ├── project-aws-sc/
+│   └── diagram/
+│
+├── Inphographic/
+├── docker-compose.yml
+├── .env.example
 └── README.md
 ```
-
-> `CloudFormation-ALB-Project/` is a separate supporting infrastructure exercise stored in this repository; it is not the SkyBook application's primary EKS deployment path. It is as a simulate shows the real running.
 
 ## Run Locally
 
@@ -253,39 +410,49 @@ SkyBook_DevSecOps/
 - Docker Engine
 - Docker Compose v2
 
-### 1. Clone the repository
+### 1. Clone the Repository
 
 ```bash
 git clone https://github.com/AliYasser2003/SkyBook_DevSecOps.git
+
 cd SkyBook_DevSecOps
 ```
 
-### 2. Configure environment variables
+### 2. Configure Environment Variables
 
 ```bash
 cp .env.example .env
 ```
 
-Edit `.env` and replace the example database passwords and JWT secret with local values. The backend requires a JWT secret of at least 32 characters. Do not commit the populated `.env` file or real credentials.
+Edit `.env` and configure local database credentials and JWT secrets.
 
-### 3. Start the local environment
+The backend requires a JWT secret of at least 32 characters.
+
+Never commit populated environment files or real credentials.
+
+### 3. Start the Local Environment
 
 ```bash
 docker compose up -d --build
+
 docker compose ps
 ```
 
-| Service | Local address | Purpose |
+### 4. Local Services
+
+| Service | Address | Purpose |
 |---|---|---|
 | Frontend | http://localhost:5173 | React application |
 | Backend | http://localhost:5000 | Express API |
-| Backend health | http://localhost:5000/api/health | API and database health check |
+| Backend health | http://localhost:5000/api/health | API and database health |
 | Mailpit UI | http://localhost:8025 | Local email testing |
-| MySQL | 127.0.0.1:3306 | Local application database |
+| MySQL | 127.0.0.1:3306 | Application database |
 
-### 4. Apply database migrations
+### 5. Apply Database Migrations
 
-Compose initializes the database using `database/schema.sql`. Apply the additive migrations in order on a fresh local database:
+Compose initializes the database using `database/schema.sql`.
+
+Apply additive migrations in order on a fresh local database:
 
 ```bash
 for migration in backend/migrations/*.sql; do
@@ -294,87 +461,112 @@ for migration in backend/migrations/*.sql; do
 done
 ```
 
-Run the migration sequence only once for a database. The migrations are not designed to be blindly re-applied to an already migrated database.
+Run the migration sequence only once for a database. The migrations are not designed to be blindly reapplied to an already migrated database.
 
-### 5. Inspect services and logs
+### 6. Inspect Services and Logs
 
 ```bash
 docker compose ps
+
 docker compose logs -f backend
+
 docker compose logs -f db
 ```
 
-Stop the local environment:
+### 7. Stop the Local Environment
 
 ```bash
 docker compose down
 ```
 
-To remove the local database volume as well (this permanently deletes local database data):
+To remove the local database volume as well:
 
 ```bash
 docker compose down -v
 ```
 
+**Warning:** The `-v` option permanently deletes local database volume data.
+
 ## Deployment Overview
 
-The repository contains infrastructure and deployment configuration for AWS. A typical operator workflow is:
+The repository contains AWS infrastructure and deployment configuration.
 
-1. Review the target AWS account, region, IAM permissions, Terraform variables, and state.
-2. Provision or verify the required infrastructure from the appropriate Terraform directory.
+A typical operator workflow is:
+
+1. Verify the target AWS account, region, IAM permissions, and Terraform state.
+2. Provision or verify the required infrastructure.
 3. Build and publish the application image to Amazon ECR.
 4. Configure EKS access and namespace prerequisites.
-5. Deploy the backend using the Helm chart and the configured image tag.
+5. Deploy the backend using the Helm chart.
 6. Apply the required Kubernetes manifests and External Secrets configuration.
-7. Verify rollout status, service endpoints, application health, database connectivity, and monitoring.
+7. Verify workload rollout, service endpoints, application health, database connectivity, and monitoring.
 
+For detailed procedures and safe teardown instructions, see [Documents/operations.md](Documents/operations.md).
 
-## For detailed operational guidance and safe teardown considerations
-see [Documents/operations.md](Documents/operations.md).
+## Evidence and Technical Documentation
 
-## Evidence and Documentation
-
-### Architecture and overview
+### Architecture and Overview
 
 - [AWS architecture diagram](PROOF_of_WORK/diagram/SkyBook%20AWS%20Security%20Diagram%20Architecture.png)
 - [SkyBook infographic](Inphographic/SkyBook%20AWS%20Infographic.png)
 
-### Proof of work
+### Proof of Work
 
-| Evidence area | Repository folder |
+| Evidence Area | Repository Folder |
 |---|---|
-| AWS infrastructure: VPC, EKS, EC2, ECR, RDS, IAM, WAF, load balancer | [AWS evidence](PROOF_of_WORK/AWS%20evidence/) |
-| GitHub Actions, AWS identity, ECR push, deployment | [CI/CD evidence](PROOF_of_WORK/CICD/) |
+| AWS infrastructure: VPC, EKS, EC2, ECR, RDS, IAM, WAF, ALB | [AWS evidence](PROOF_of_WORK/AWS%20evidence/) |
+| GitHub Actions, AWS identity, ECR and deployment | [CI/CD evidence](PROOF_of_WORK/CICD/) |
 | Kubernetes resources and workload configuration | [Kubernetes evidence](PROOF_of_WORK/k8s%20evidence/) |
 | Terraform provisioning | [Terraform evidence](PROOF_of_WORK/Terraform%20evidence/) |
 | Network policies and security controls | [Security evidence](PROOF_of_WORK/Security%20evidence/) |
-| Metrics, monitoring, and alarms | [Monitoring evidence](PROOF_of_WORK/Monitoring%20evidence/) |
-| Supporting AWS security/logging project | [AWS security project evidence](PROOF_of_WORK/project-aws-sc/) |
+| Metrics, dashboards, and alarms | [Monitoring evidence](PROOF_of_WORK/Monitoring%20evidence/) |
+| Supporting AWS security and logging implementation | [Supporting AWS evidence](PROOF_of_WORK/project-aws-sc/) |
 
-### Technical documents
+### Technical Documents
 
-| Document | Contents |
+| Document | Description |
 |---|---|
-| [Architecture](Documents/architecture.md) | Application architecture, AWS components, data flow, and trust boundaries |
-| [Security](Documents/security.md) | CI security checks, IAM, network controls, secrets, and evidence requirements |
-| [Operations runbook](Documents/operations.md) | Local startup, Terraform, Kubernetes, CI/CD, troubleshooting, backup, and teardown |
-| [Testing and limitations](Documents/testing-and-limitations.md) | Captured test status, implementation register, limitations, and future work |
+| [Architecture](Documents/architecture.md) | Application architecture, AWS infrastructure, supporting components, data flow, and trust boundaries |
+| [Security](Documents/security.md) | CI security checks, IAM, network protection, secrets, and security evidence |
+| [Operations Runbook](Documents/operations.md) | Local startup, Terraform, Kubernetes, CloudFormation, CI/CD, monitoring, and teardown |
+| [Testing and Limitations](Documents/testing-and-limitations.md) | Implementation status, test results, limitations, and future engineering work |
 
-## Implementation Boundaries
-## Implementations missed here but to do them in next Azure project
+## Implementation Boundaries and Future Architecture
 
-SkyBook documentation distinguishes between **configured**, **deployed**, and **tested** capabilities.
+SkyBook was developed as an AWS-based cloud-native DevSecOps platform.
 
-- The application backend is a monolithic Express service deployed to Kubernetes; microservices extraction is future work.
-- Payment and refund behavior is simulated; there is no real payment gateway.
-- The code reviewed confirms PDF e-ticket generation. QR-code ticket verification and booking rescheduling are not demonstrated by the routes and services reviewed in this repository, so they are not advertised here as completed features.
-- The RDS Terraform configuration sets `multi_az = false`; do not describe the current database configuration as Multi-AZ high availability.
-- Managed WAF rule groups currently use COUNT override actions in the Terraform configuration; the rate-based rule uses a BLOCK action.
-- CI/CD workflows define security and deployment stages, but the latest workflow results must be checked before claiming every stage is passing.
-- Terraform definitions and Kubernetes manifests are evidence of configuration, not proof that every resource is currently active in AWS.
-- The supporting CloudFormation ALB project and AWS security/logging evidence are distinguished from the live SkyBook application request path.
+The current application uses a monolithic Express backend deployed on Amazon EKS. The repository also includes a separate CloudFormation implementation demonstrating private EC2 infrastructure, Application Load Balancing, centralized logging, and security monitoring.
 
-For the detailed status register and test evidence requirements, see [Documents/testing-and-limitations.md](Documents/testing-and-limitations.md).
+### Current Implementation Boundaries
+
+- **Application Architecture:** The primary backend is monolithic Express, not independently deployable microservices.
+- **High Availability:** The complete application stack does not demonstrate end-to-end multi-zone high availability.
+- **Database Availability:** The current RDS configuration uses Single-AZ deployment.
+- **Payment Integration:** Payments and refunds are simulated rather than integrated with a real payment provider.
+- **Distributed Architecture:** Independent business services with isolated data ownership are outside the current application architecture.
+- **Disaster Recovery:** A comprehensive multi-region recovery strategy with tested RTO/RPO objectives is not demonstrated.
+- **Advanced Deployment Strategies:** Production-grade blue-green and canary deployments are not established as completed capabilities.
+- **Supporting Infrastructure:** The CloudFormation ALB/private EC2 implementation is a separate supporting infrastructure project, not the primary EKS application path.
+
+### Future Engineering Direction — Azure Cloud-Native Platform
+
+A separate Azure-based project will explore advanced cloud-native and enterprise infrastructure concepts rather than simply migrating the existing SkyBook application.
+
+Planned areas include:
+
+- Independently deployable microservices.
+- Enterprise network segmentation and private infrastructure.
+- High availability across Azure Availability Zones.
+- Multiple Nginx-based web-tier instances.
+- Load balancing and health probes.
+- Independent service scaling and fault isolation.
+- Distributed messaging and event-driven communication.
+- API Gateway and centralized traffic management.
+- Automated deployment and GitOps.
+- Distributed tracing and advanced observability.
+- Disaster recovery and resilience testing.
+
+**SkyBook demonstrates the AWS DevSecOps foundation. The next Azure platform will demonstrate advanced microservices architecture, enterprise infrastructure, high availability, and distributed cloud engineering.**
 
 ## Acknowledgements
 
