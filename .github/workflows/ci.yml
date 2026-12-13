@@ -9,13 +9,41 @@ on:
 
 permissions:
   contents: read
+  pull-requests: read
 
 jobs:
+  # ==========================================
+  # 0. Detect Relevant Project Changes
+  # ==========================================
+  changes:
+    name: Detect Project Changes
+    runs-on: ubuntu-latest
+
+    outputs:
+      run_checks: ${{ steps.filter.outputs.code }}
+
+    steps:
+      - name: Detect code and infrastructure changes
+        id: filter
+        uses: dorny/paths-filter@v3
+        with:
+          base: ${{ github.event.before }}
+          filters: |
+            code:
+              - '**'
+              - '!README.md'
+              - '!Documents/**'
+              - '!docs/**'
+              - '!evidence/**'
+              - '!**/*.md'
+
   # ==========================================
   # 1. Backend Tests and Security
   # ==========================================
   backend-ci:
     name: Backend Tests and Security
+    needs: changes
+    if: needs.changes.outputs.run_checks == 'true'
     runs-on: ubuntu-latest
 
     defaults:
@@ -91,6 +119,8 @@ jobs:
   # ==========================================
   secret-scanning:
     name: Gitleaks Secret Scanning
+    needs: changes
+    if: needs.changes.outputs.run_checks == 'true'
     runs-on: ubuntu-latest
 
     steps:
@@ -109,6 +139,8 @@ jobs:
   # ==========================================
   sast:
     name: SAST - Semgrep
+    needs: changes
+    if: needs.changes.outputs.run_checks == 'true'
     runs-on: ubuntu-latest
 
     steps:
@@ -125,10 +157,10 @@ jobs:
   # ==========================================
   dast-zap:
     name: DAST - OWASP ZAP
+    needs: changes
+    if: needs.changes.outputs.run_checks == 'true'
     runs-on: ubuntu-latest
 
-    # Temporary CI-only credentials.
-    # Never use these values in production.
     env:
       MYSQL_ROOT_PASSWORD: ci-only-root-password-${{ github.run_id }}
       DB_PASSWORD: ci-only-db-password-${{ github.run_id }}
@@ -181,6 +213,7 @@ jobs:
             -I \
             -r skybook-zap-report.html \
             -J skybook-zap-report.json
+
       - name: Upload ZAP reports
         if: always()
         uses: actions/upload-artifact@v4
@@ -198,10 +231,12 @@ jobs:
   # ==========================================
   aws-oidc-auth:
     name: AWS OIDC Authentication
+    needs: changes
+    if: >-
+      github.event_name == 'push' &&
+      github.ref == 'refs/heads/main' &&
+      needs.changes.outputs.run_checks == 'true'
     runs-on: ubuntu-latest
-
-    # Only authenticate on pushes to main.
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
 
     permissions:
       contents: read
