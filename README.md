@@ -173,7 +173,7 @@ Terraform code is separated by responsibility.
 
 - The EKS Terraform configuration references existing IAM roles and accepts subnet IDs and public endpoint CIDRs as variables.
 - The RDS configuration enables storage encryption and seven-day backup retention.
-- The current RDS Terraform configuration disables Multi-AZ deployment.
+- The current RDS Terraform configuration disables Multi-AZ deployment. (multi_az = false)
 - The WAF configuration contains a rate-based blocking rule.
 - Managed WAF rule groups use COUNT override actions in the reviewed Terraform configuration.
 - Infrastructure operations require checking the AWS account, region, Terraform state, and existing resources before applying or destroying changes.
@@ -346,18 +346,6 @@ The implementation includes:
 - SSO-based developer access.
 
 Administrative permissions should be reviewed and restricted according to least-privilege principles.
-
-### Implementation Evidence and Limitations
-
-Screenshots and configuration files document the provisioned infrastructure and captured AWS resource states.
-
-However, resource creation, configuration, deployment, and successful end-to-end operation are separate validation stages.
-
-For example, the captured ALB screenshot showed an active load balancer but zero configured listeners at that moment. Therefore, it should not be presented as proof of successful HTTP traffic routing.
-
-Similarly, the captured Inspector screenshot showed two EC2 instances not yet being scanned, and the SNS evidence included a pending email subscription.
-
-These limitations are documented to distinguish implemented infrastructure from fully validated operational behavior.
 
 ## Repository Structure
 
